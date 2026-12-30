@@ -1,0 +1,8 @@
+{
+    "name": "Lunar.Bots",
+    "rootNamespace": "Lunar.Bots",
+    "references": [
+        "Lunar.Simulation"
+    ],
+    "noEngineReferences": true
+}

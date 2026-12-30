@@ -1,0 +1,14 @@
+{
+    "name": "Lunar.Interface",
+    "rootNamespace": "Lunar.Interface",
+    "references": [
+        "Lunar.Simulation",
+        "Lunar.Matches",
+        "Lunar.Settings",
+        "Lunar.Profiles",
+        "Lunar.Graphics",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
+    "noEngineReferences": false
+}

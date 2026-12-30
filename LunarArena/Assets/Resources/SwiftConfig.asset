@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 012cad11a977a244fb97f6cbbc563383, type: 3}
+  m_Name: SwiftConfig
+  m_EditorClassIdentifier: Assembly-CSharp::TankProfile
+  model: 3
+  settings:
+    size: 0.88
+    mass: 0.6
+    forward: 8.2
+    reverse: 6.15
+    acceleration: 26
+    braking: 23
+    turn: 225
+    movingTurn: 0.9
+    grip: 14
+    mud: 0.5
+    suspension: 1
+    minimum: 3.2
+    maximum: 36
+    chargeTime: 1.65
+    reload: 0.35
+    shellSpeed: 24
+    spread: 1
+    blast: 2.15
+    falloff: 1
+    recoil: 1
+    pitRadius: 1.6
+    power: 18
+    structureDamage: 1
+    hp: 60
+    front: 0.03
+    side: 0.01
+    rear: 0
+    splashArmor: 0.05
+    trackResistance: 0.35
+    barrelLength: 1
+    trackWidth: 1
+    smoke: 1
+    tracks: 3
+    tilt: 1
+    enginePitch: 1.42
+    shotPitch: 1.32
+    turret: 3
+    blue: 147DFF
+    red: FF422E
+    lights: 85EEFF
+    stripe: DBE1DF

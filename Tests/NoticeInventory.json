@@ -1,0 +1,25 @@
+{
+    "packages": {
+        "com.unity.burst": "2.0.0",
+        "com.unity.collections": "6.7.0",
+        "com.unity.ext.nunit": "2.1.1",
+        "com.unity.graph-authoring": "1.0.0",
+        "com.unity.nuget.mono-cecil": "1.11.6",
+        "com.unity.profiling.core": "1.0.3",
+        "com.unity.render-pipelines.core": "17.7.0",
+        "com.unity.render-pipelines.universal": "17.7.0",
+        "com.unity.render-pipelines.universal-config": "17.7.0",
+        "com.unity.searcher": "4.9.5",
+        "com.unity.shadergraph": "17.7.0",
+        "com.unity.test-framework": "1.9.0",
+        "com.unity.test-framework.performance": "6.7.0",
+        "com.unity.modules.animation": "1.0.0",
+        "com.unity.modules.audio": "1.0.0",
+        "com.unity.modules.imageconversion": "1.0.0",
+        "com.unity.modules.imgui": "1.0.0",
+        "com.unity.modules.jsonserialize": "1.0.0",
+        "com.unity.modules.physics": "1.0.0",
+        "com.unity.modules.screencapture": "1.0.0"
+    },
+    "sha256": "aab88c802d869f5a0e37eb01a6c95d7e0d2b1166e79c8ce072e01efd6f48e2b8"
+}

@@ -1,0 +1,19 @@
+{
+    "name": "Lunar.Diagnostics",
+    "rootNamespace": "Lunar.Diagnostics",
+    "references": [
+        "Lunar.Bots",
+        "Lunar.Graphics",
+        "Lunar.Interface",
+        "Lunar.Matches",
+        "Lunar.Network",
+        "Lunar.Profiles",
+        "Lunar.Settings",
+        "Lunar.Simulation",
+        "Lunar.Sound",
+        "Lunar.Storage",
+        "Lunar.Transport",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ]
+}

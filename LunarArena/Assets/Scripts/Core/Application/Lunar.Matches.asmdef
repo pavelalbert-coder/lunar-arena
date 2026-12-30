@@ -1,0 +1,11 @@
+{
+    "name": "Lunar.Matches",
+    "rootNamespace": "Lunar.Matches",
+    "references": [
+        "Lunar.Simulation",
+        "Lunar.Bots",
+        "Lunar.Settings",
+        "Lunar.Profiles"
+    ],
+    "noEngineReferences": false
+}

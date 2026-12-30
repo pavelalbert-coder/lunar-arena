@@ -1,0 +1,57 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 012cad11a977a244fb97f6cbbc563383, type: 3}
+  m_Name: KestrelConfig
+  m_EditorClassIdentifier: Assembly-CSharp::TankProfile
+  model: 0
+  settings:
+    size: 0.92
+    mass: 0.85
+    forward: 6.9299994
+    reverse: 5.1974998
+    acceleration: 21.6
+    braking: 23
+    turn: 180
+    movingTurn: 0.86
+    grip: 14
+    mud: 0.5
+    suspension: 1
+    minimum: 3.2
+    maximum: 36
+    chargeTime: 1.65
+    reload: 0.9
+    shellSpeed: 24
+    spread: 1
+    blast: 2.15
+    falloff: 1
+    recoil: 1
+    pitRadius: 1.6
+    power: 28
+    structureDamage: 1
+    hp: 80
+    front: 0.08
+    side: 0.03
+    rear: 0
+    splashArmor: 0.05
+    trackResistance: 0.5
+    barrelLength: 1
+    trackWidth: 1
+    smoke: 1
+    tracks: 3
+    tilt: 1
+    enginePitch: 1.2
+    shotPitch: 1.15
+    turret: 0
+    blue: 147DFF
+    red: FF422E
+    lights: 85EEFF
+    stripe: DBE1DF

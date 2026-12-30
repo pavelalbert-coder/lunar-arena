@@ -1,0 +1,48 @@
+# Lunar Arena for Windows
+
+Read LICENSES.txt before playing. Keep the game files together and run LunarArena.exe. Create a profile on first launch. English is the default even on a Czech PC. Select **Settings → Language** to change it and apply the change. Restoring defaults selects English and keeps your profiles. The installed and portable editions share profiles on the same Windows account. Back up the entire Saves folder under %USERPROFILE%\AppData\LocalLow\Lunar Arena Project\Lunar Arena before moving to another PC.
+
+## Repair or uninstall
+
+Keep the Setup file for your current installation. Close the game and run that same Setup again. Select the installation folder, then choose **Reinstall** to repair game files or **Uninstall** to remove them. Uninstall keeps profiles, settings and modified files. If a shortcut already points to another installation, open **Game → LunarArena.exe** in the new folder.
+
+For the portable edition, close the game and remove the extracted files when you no longer need them. Keep a backup of any personal files in that folder.
+
+## Controls
+
+| Action | Player 1 | Player 2 |
+|---|---|---|
+| Drive and turn | W A S D | Arrow keys |
+| Charge and fire | Space | Right Ctrl |
+
+Hold fire to extend range. Release to shoot or wait for automatic fire at maximum range. Friendly fire can destroy allies. Check the controls in the pause menu. The white bar below the tank shows reload progress. Game settings let you hide names above tanks.
+
+The next round starts after five seconds. Press Enter to skip the countdown. The host can pause with P or Esc. A guest opening the menu does not stop the match.
+
+## Build a match
+
+Use Map to set the initial mine count. Under Rules → Environment, enable each benefit and falling bombs separately. Select Yes to reveal its frequency. Craters are always enabled. In a simulation, configure opponents on the NPC tab. Hover over the crosshair for difficulty or the brain for personality.
+
+Once a bomb lands, you have three seconds to leave its red circle. The radius is one, two or three tiles. Steel shields against damage. With physics enabled the shock wave extends another 0.75 tiles. After the last opponent falls you can drive until explosions finish, but firing stops.
+
+Choose one to ten rounds. The default is five, including draws. Diamonds show round winners, white indicates a draw and Σ shows personal points. Earn one point per enemy health point removed, 50 for a kill, 25 per ricochet hit shot and an extra 25 for a kill by a mine you detonated. The first shooter gets credit for a mine chain. Driving over a mine and self-damage earn no points.
+
+## LAN play
+
+Use the same game version on every PC and a trusted local network. Up to eight tanks can play, including NPCs. Discovery uses UDP 39771. Use Find game or connect directly to the host address shown in the lobby. The default TCP port is 7777.
+
+For several windows on one PC, the portable ZIP includes Launch-Two-Windows.cmd and Launch-LAN.cmd (one to eight windows). Run one launcher once for the group. Each window has its own profile slot. Alt+Tab changes which window receives keyboard input. More windows increase the load.
+
+1. Choose Network play → Create game. Leave the adapter on Auto. Include NPCs in the capacity. For a local test you can hide the room.
+2. In each other window, choose Network play → Direct connection. Use 127.0.0.1 only when the host runs on this PC.
+3. Each guest PC confirms readiness once for its local players. The host starts the game. PvP requires players on both teams.
+
+## Audio
+
+Use the arrows in Settings → Audio to switch presets. Moving a slider selects the custom preset. Adaptive music reacts to gunfire and the final two survivors of larger battles. With adaptation off, Orbita plays in battle. Set music to 0% to disable it. M toggles all sound.
+
+## Updates and saves
+
+Close every game window before installation or repair. For the portable edition, extract the complete ZIP into a new folder. Use the same version on every PC in a LAN match.
+
+If saving fails, check free space and write permissions. Read-only mode preserves the original file. If another window owns the slot, close both and restart. For manual recovery, exit the game, back up the entire Saves folder, then copy the correct .bak file to the original slot filename. A .lock file is not a backup.

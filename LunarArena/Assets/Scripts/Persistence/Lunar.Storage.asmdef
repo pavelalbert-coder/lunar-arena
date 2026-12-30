@@ -1,0 +1,10 @@
+{
+    "name": "Lunar.Storage",
+    "rootNamespace": "Lunar.Storage",
+    "references": [
+        "Lunar.Simulation",
+        "Lunar.Settings",
+        "Lunar.Profiles"
+    ],
+    "noEngineReferences": false
+}

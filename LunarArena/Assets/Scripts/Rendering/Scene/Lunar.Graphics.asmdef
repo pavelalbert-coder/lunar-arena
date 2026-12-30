@@ -1,0 +1,8 @@
+{
+    "name": "Lunar.Graphics",
+    "rootNamespace": "Lunar.Graphics",
+    "references": [
+        "Lunar.Simulation"
+    ],
+    "noEngineReferences": false
+}

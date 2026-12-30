@@ -1,0 +1,177 @@
+# Development and recovery
+
+## Start with a clean copy
+
+Use a short path such as C:\Dev\lunar-arena to leave room for Unity PackageCache. Work from the directory containing README.md. Open its LunarArena subfolder in Unity Hub with Unity 6000.7.1f1 (d6f3d73be958), Windows x64 support and a valid license. Let Unity restore packages. Open Assets/LunarArena.unity. Models includes six source scenes for Blender 5.3.1. FleetStudy references the system font C:\Windows\Fonts\bahnschrift.ttf. Relink locally if needed. See [architecture](ARCHITECTURE.md) for export paths.
+
+Install Git for Windows, PowerShell 7 and Python 3.10 or later separately. An editor such as VS Code is optional. Open a new PowerShell 7 terminal after changing PATH. In a Git clone the checks use git ls-files. For an extracted archive, run them before Unity creates Library and Logs. The included models and audio are ready to import.
+
+Run the following in the repository root.
+
+~~~powershell
+git --version
+pwsh --version
+python --version
+./Tests/Verify.ps1
+~~~
+
+Supply -Python for a custom interpreter and -Data for a custom Unity Editor/Data path. The offline checks cover version agreement, direct packages, Unity metadata, paths, some sensitive patterns, module boundaries and rejection tests. The language check flags Czech diacritics and common legacy phrases outside localized game expressions. Review English prose, strings without accents, artwork, binaries and redistribution rights separately. Keep translations for both supported languages. The Source workflow runs these fast checks with read-only permissions.
+
+For a routine change, compile affected code and run targeted tests. With an existing Mono build, run both compile-test commands below. Inspect changed screens in the running game. Save full builds, stress testing and packaging for releases or explicit requests.
+
+## Release checklist
+
+1. Freeze scope, compare against the previous public tag when available, check versions and verify a restorable backup including Unity, Blender, tests, tools and release documentation.
+2. Review dependencies, lifecycle, unused code, runtime resources, data integrity, performance, protocol compatibility and test gaps. Record evidence, impact, fix, risk and verification for each finding. Resolve blockers and get owner approval for changes.
+3. Run regressions, stress scenarios, migration, both UI languages and performance comparisons. Record untested cases explicitly. Keep all automation silent from startup, including child processes. Never change system sound or player settings. Run listening checks separately with advance notice.
+4. Update [release notes](../CHANGELOG.md), user and developer documentation. Put the newest version first. The heading for the initial release is “## 1.0.0 – Initial Public Release”. For later releases use “## X.Y.Z” and list changes since the last public version. Setup reads only the matching section and formats its bullets. Set bundleVersion in LunarArena/ProjectSettings/ProjectSettings.asset. The Windows build, installer, candidate checks and balance tools read that value. Keep the README heading in sync.
+5. Produce clean builds and run checks against the exact release player. Rebuild after runtime changes. Only package on explicit request. Validate both distribution formats, repair, upgrade and removal.
+6. Archive source, results, findings, packages and hashes. Verify recovery. Record the verdict, known issues and performance comparison. Make one local release commit and a v1.0.0 tag in the owner's working copy. Publication requires separate approval. Inspect the intended files and destination first. Verify the remote revision after an authorized transfer.
+7. Measure the workspace. Remove only verified disposable duplicates after archiving. Keep source, Library, previous releases, evidence and rollback data.
+
+## Prepare a distribution build
+
+Build from a fresh copy of the exact candidate inputs in a short, neutral folder. Keep the original working tree unchanged. Use a simple absolute path with no personal names, spaces or commas. Verify that the copy includes Assets and all its metadata, Packages and ProjectSettings. The following example starts in the repository root and refuses to reuse an existing build folder.
+
+~~~powershell
+$stage = 'C:\Build\Arena'
+$null = New-Item -ItemType Directory -Path $stage -ErrorAction Stop
+$project = New-Item -ItemType Directory -Path "$stage\LunarArena"
+foreach ($folder in 'Assets','Packages','ProjectSettings') {
+    Copy-Item -LiteralPath "./LunarArena/$folder" -Destination $project.FullName -Recurse -ErrorAction Stop
+}
+$rsp = Join-Path $project.FullName 'Assets/csc.rsp'
+if (Test-Path $rsp) { throw 'Review existing compiler options before staging' }
+Set-Content -LiteralPath $rsp -Value "-pathmap:$stage=." -Encoding ascii
+Set-Content -LiteralPath "$rsp.meta" -Value @('fileFormatVersion: 2', "guid: $([guid]::NewGuid().ToString('N'))") -Encoding ascii
+~~~
+
+Run the next section with the staged LunarArena folder as the project path. For example, replace the project assignment with $project = "$stage\LunarArena". Read the new build folders from the log under the staging root. Return to the source repository root for test and packaging scripts. Always test this exact player before packaging. A new compilation requires a fresh test record. Never include the scratch response file or local logs in the repository.
+
+## Silent editor run
+
+Close the project in other Unity instances. Use the project setting that disables domain reload. Run this from the repository root in PowerShell 7. The validator exits the editor itself after two Play sessions and two builds. Do not pass -quit.
+
+~~~powershell
+$unity = "$env:ProgramFiles\Unity\Hub\Editor\6000.7.1f1\Editor\Unity.exe"
+$project = (Resolve-Path ./LunarArena).Path
+$run = Join-Path $PWD ("work/validation-" + [guid]::NewGuid().ToString("N"))
+$null = New-Item -ItemType Directory -Path $run
+$log = Join-Path $run "unity.log"
+$previousPlayer = $env:LUNAR_PLAYER_DIR
+try {
+    $env:LUNAR_PLAYER_DIR = $null
+    $arguments = '-projectPath "{0}" -batchmode -noaudio -silentTest -diag-job-temp-memory-leak-validation -executeMethod ReleaseValidation.Run -logFile "{1}"' -f $project, $log
+    $editor = Start-Process -FilePath $unity -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+    if ($editor.ExitCode -ne 0) { throw "Unity validation failed. See $log" }
+    foreach ($marker in 'PLAY RESET OK','LAN BUILD OK','RELEASE VALIDATION OK') {
+        $count = if ($marker -eq 'RELEASE VALIDATION OK') { 1 } else { 2 }
+        if (@(Select-String -LiteralPath $log -SimpleMatch $marker).Count -ne $count) {
+            throw "Check $marker in $log"
+        }
+    }
+} finally {
+    $env:LUNAR_PLAYER_DIR = $previousPlayer
+}
+~~~
+
+Review the log for the project path, a single listener and silent mode on both starts. Investigate shutdown allocation warnings separately. If licensing fails, confirm that Unity Hub has a valid license for the current Windows user. Keep logs local because they can contain paths and account details. Run interactive checks separately after indexing finishes.
+
+Use the new timestamped folders under work/Diagnostics and work/CleanWindows. For a single release build the editor menu also offers Lunar Arena → Clean Windows Build. Keep the executable, data and runtime files together.
+
+## Isolated test paths
+
+Set absolute paths in the test shell only. Use separate, fresh locations for each attempt.
+
+| Variable | Purpose |
+|---|---|
+| LUNAR_PLAYER_DIR | Exact release player folder containing LunarArena.exe |
+| LUNAR_PRIOR_DIR | Verified earlier public player for optional upgrade tests only |
+| LUNAR_TEMP_DIR | Writable scratch root outside the player |
+| LUNAR_OUTPUT_DIR | New, nonexistent distribution folder outside the player |
+
+Use the two timestamped folders reported by the same validation run. Replace both placeholders below before running the commands. Keep scratch paths short.
+
+~~~powershell
+$env:LUNAR_PLAYER_DIR = (Resolve-Path './work/CleanWindows/<clean timestamp>').Path
+$diagnosticBuild = (Resolve-Path './work/Diagnostics/<diagnostic timestamp>').Path
+$env:LUNAR_TEMP_DIR = (New-Item -ItemType Directory -Path (Join-Path $run 'tests')).FullName
+$env:LUNAR_OUTPUT_DIR = Join-Path $run 'distribution'
+~~~
+
+Run these checks on a trusted machine. The Unity Mono toolchain supplies the test compiler.
+
+~~~powershell
+$build = $env:LUNAR_PLAYER_DIR
+$tmp = $env:LUNAR_TEMP_DIR
+./Tests/Verify.ps1 -Full
+./Tests/Modules.ps1 -Build $build
+./Tests/compile-test.ps1 -Player $build
+./Tests/compile-test.ps1 -Player $build -Editor
+./Tests/Analyze.ps1 -Player $build -Output "$tmp/analysis"
+./Tests/Run.ps1 -CoverageDir "$tmp/coverage"
+./Tests/Windows.ps1 -Build $build -Version 1.0.0
+./Tests/Candidate.ps1 -Build $build -Version 1.0.0
+./Tests/UiBoundary.ps1 -Build $build
+./Tests/Branches.ps1 -Build $build -Version 1.0.0 -Output "$tmp/branches"
+./Tests/Publish.ps1 -Output "$tmp/publish-check"
+./Tests/ReleaseChecks.ps1 -Player "$build/LunarArena.exe"
+foreach ($language in 'Original','CS','EN') {
+    ./Tests/SaveUpgrade.ps1 -Prior $build -PriorVersion 1.0.0 -Build $build -Version 1.0.0 -Language $language -Logs "$tmp/upgrade-$language"
+}
+~~~
+
+The first release checks save round trips with the same build. To test a future upgrade, supply a verified earlier public build and its version. For installer upgrade tests set LUNAR_PRIOR_DIR and pass -Prior explicitly. Without -Prior the installer test covers first installation, repair, reinstallation, downgrade prevention and removal. With -Prior it checks the input files and version before installing anything.
+
+Windows.ps1 records version, GUID, content fingerprint and public release channel in a sibling .tested.txt file. Retest after any change. Review the separate local, host, guest, co-op and stress logs. Two clients on one PC do not establish physical LAN compatibility. Test two actual PCs on a trusted LAN before publication.
+
+SaveUpgrade starts the released writer, populates nonzero statistics and history in isolated data and validates the entire original profile with two negative controls. Check the same migration against the installed player. SaveProcesses exercises competing readers and writers. Scratch cleanup is limited to owned paths.
+
+Analyze uses Unity Roslyn and produces analysis.sarif. Verify assembly dependencies independently. Mono.Cecil coverage probes selected methods and branches. Replay tests run without instrumentation. UnityModules compares local files against a known editor baseline. Missing package fingerprints require independent review. A local baseline alone does not establish provenance.
+
+## Visual and performance tests
+
+Keep the visible player in focus throughout capture. Run each test sequentially. Review the resulting images, including the first profile, language and reset screens, and bomb countdown. Test fresh English startup before overriding language for screenshots.
+
+~~~powershell
+./Tests/Capture.ps1 -Build $build -Language EN -Output "$tmp/ui-en"
+./Tests/Capture.ps1 -Build $build -Language CS -Output "$tmp/ui-cs"
+./Tests/Performance.ps1 -Build $build -Output "$tmp/release-perf"
+./Tests/Performance.ps1 -Build $diagnosticBuild -Output "$tmp/render-compare" -CompareCounters
+./Tests/Performance.ps1 -Build $diagnosticBuild -Output "$tmp/long" -CompareCounters -LongRun
+~~~
+
+Compare the same hardware, scene, settings and inputs. Separate hidden and rendered results. Check frame median, P95/P99, CPU, memory, GPU, draw calls, allocations and GC. CompareCounters alternates instrumented and baseline runs. LongRun checks six rounds in one process. Record missing measurements and distinguish short-term stability from proof of leak freedom.
+
+## Windows distribution
+
+Use 64-bit Windows with .NET Framework 4.8 and PowerShell 7.6 or later for the package checks. Run the privacy rejection tests in a fresh folder.
+
+~~~powershell
+./Tests/Privacy.ps1 -Output "$tmp/privacy"
+~~~
+
+Both packaging and distribution verification inspect PE CodeView paths, local identifiers, the Setup resources and the contents of both archives. Missing or unreadable data stops packaging. VendorDebug.txt pins the SHA-256 hashes of runtime files with vendor build paths. The launcher has an independent CodeView path and GUID check because its icon and version are stamped. After changing Unity versions, independently compare each vendor file with the installed editor and review the launcher record before changing the inventory. Keep local identities out of reports. Check artwork, license notices and embedded content manually as well.
+
+For an authorized release only, use the tested player and a fresh destination.
+
+~~~powershell
+./Installer/Build.ps1 -Version 1.0.0 -Portable
+./Tests/Distribution.ps1 -Build $build -Distribution $env:LUNAR_OUTPUT_DIR -Version 1.0.0
+./Installer/Test.ps1 -Version 1.0.0
+Get-FileHash "$env:LUNAR_OUTPUT_DIR/LunarArena-1.0.0-Setup.exe" -Algorithm SHA256
+~~~
+
+Compare each artifact to its .sha256 file. Build verifies installation identity against a simulated registry, stamps a copy, scans the files and verifies the staged output before renaming the folder and updating a temporary copy of Installer/Builds.txt. Rehearsals embed the new build ID in Setup without changing the tracked catalog. Only for an approved release, add -RecordRelease to Build.ps1 and retain the updated Installer/Builds.txt. The first public entry must be the approved 1.0.0 build. A failed transfer must preserve prior files. Publish.ps1 tests local folder handling only.
+
+Unsigned builds have no trusted publisher signature. For signed builds provide both -CertificateThumbprint and -TimestampUrl with a code signing certificate and private key in the current user's store, an RFC 3161 service and Windows SDK SignTool. Verify both executables and timestamps. Do not commit credentials.
+
+Setup remembers the folder under HKCU\Software\Lunar Arena Project\Setup. New installs use Game/LunarArena.exe. Run the same Setup again to reinstall or uninstall. Uninstall keeps modified files and profiles and removes only matching shortcuts and setup values. For a portable copy select the folder containing LunarArena.exe. Close the game first. Setup supports repair and upgrades, rejects unknown destinations and downgrades and replaces only packaged files. The portable ZIP includes both launchers and the player guide.
+
+Verify launch from the installed folder and the extracted ZIP. Keep user saves when removing a test installation.
+
+## Player data on Windows
+
+Keep the Unity company name (Lunar Arena Project) and product name (Lunar Arena) stable across public updates. The player uses %USERPROFILE%\AppData\LocalLow\Lunar Arena Project\Lunar Arena\Saves\player-1.json through player-8.json. Editor saves use EditorSaves. Unity preferences use HKCU\Software\Lunar Arena Project\Lunar Arena. Setup records its own path, version and build in a separate key. It never resets game settings.
+
+The installed and portable editions share the same per-user data. On first launch the game opens profile creation in English. A missing slot starts with defaults. Keep existing saves and preferences when upgrading. Automated runs use memory or isolated test directories.

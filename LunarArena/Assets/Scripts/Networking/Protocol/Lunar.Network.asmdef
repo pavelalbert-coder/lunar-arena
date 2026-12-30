@@ -1,0 +1,11 @@
+{
+    "name": "Lunar.Network",
+    "rootNamespace": "Lunar.Network",
+    "references": [
+        "Lunar.Simulation",
+        "Lunar.Transport",
+        "Lunar.Settings",
+        "Lunar.Matches"
+    ],
+    "noEngineReferences": false
+}

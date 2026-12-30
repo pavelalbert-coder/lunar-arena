@@ -1,0 +1,9 @@
+{
+    "name": "Lunar.Sound",
+    "rootNamespace": "Lunar.Sound",
+    "references": [
+        "Lunar.Simulation",
+        "Lunar.Settings"
+    ],
+    "noEngineReferences": false
+}

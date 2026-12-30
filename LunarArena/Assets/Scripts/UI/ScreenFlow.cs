@@ -1,0 +1,143 @@
+using Lunar.Matches;
+using Lunar.Interface;
+using Lunar.Simulation;
+using static UnityEngine.Mathf;
+
+public partial class LunarArena
+{
+    private sealed class ScreenFlow
+    {
+        private readonly LunarArena arena;
+        internal Page Current { get; private set; } = Page.Home;
+
+        internal ScreenFlow(LunarArena arena) => this.arena = arena;
+
+        internal void Open(Page p)
+        {
+            if (Current == Page.History && p != Page.History) System.Array.Clear(arena.historyRows,0,arena.historyRows.Length);
+            if (p == Page.Stats && !MenuNavigation.IsStats(Current)) arena.BeginStats();
+            if (p == Page.Hangar)
+                arena.selected = Clamp(arena.selected, 0, GameRules.ModelCount-1);
+            if (p == Page.Exit && !arena.preferences.confirm)
+            {
+                arena.Quit();
+                return;
+            }
+
+            if (arena.data.users.Count == 0 && p == Page.Home) p = Page.Profiles;
+            if (p == Page.Profiles && !(Current == Page.Exit && arena.data.users.Count == 0 && arena.draft != null)) arena.BeginProfiles();
+            if (Current == Page.Audio && p != Current) arena.sound.StopPreview();
+            arena.settingFocus = p switch { Page.Graphics => 2, Page.Keys => 4, Page.Network => 2, _ => 0 };
+            if (p != Page.Profiles) arena.profileFromRoom = false;
+            Current = p;
+            arena.selectedMode = p == Page.Local && !arena.CanStart(2) ? 1 : 0;
+            arena.widgets.ResetFocus();
+            arena.bind = -1;
+        }
+
+        internal void MainMenu()
+        {
+            arena.mode = State.Hangar;
+            arena.StopLan();
+            arena.RestoreLocal();
+            Open(arena.data.users.Count == 0 ? Page.Profiles : Page.Home);
+            arena.Save();
+        }
+
+        internal void Lobby()
+        {
+            if (!arena.Online && arena.mode != State.Hangar) arena.DrawPlanet();
+            arena.mode = State.Hangar;
+            Open(arena.matchOptions.local == 0 ? Page.Simulation : Page.Room);
+            arena.mapView.Invalidate();
+        }
+
+        internal void Pause()
+        {
+            arena.mode = State.Paused;
+            Open(Page.Pause);
+        }
+
+        internal void Play()
+        {
+            if (!arena.Online && !arena.CanStart(arena.matchOptions.local)) return;
+            if (arena.matchOptions.local > 0) arena.ApplyProfiles();
+            arena.Save();
+            arena.Begin();
+            Current = arena.matchOptions.local == 0 ? Page.Watch : Page.Battle;
+            arena.widgets.CancelActivation();
+        }
+
+        internal void ContinueRound()
+        {
+            if (!arena.Finished)
+            {
+                arena.NextRound();
+                Current = arena.matchOptions.local == 0 ? Page.Watch : Page.Battle;
+                arena.mapView.Invalidate();
+            }
+            else
+                Open(arena.matchOptions.local == 0 ? Page.Report : Page.Results);
+        }
+
+        internal void Back()
+        {
+            if (Current == Page.Exit && arena.data.users.Count == 0) { Open(Page.Profiles); return; }
+            if (Current == Page.Profiles && arena.ProfileBack()) return;
+            if (Current == Page.Profiles && arena.profileFromRoom) { arena.LeaveEditor(); return; }
+            if (arena.bind >= 0)
+            {
+                arena.bind = -1;
+                return;
+            }
+
+            if (Current == Page.Waiting)
+            {
+                arena.ExitRoom();
+                return;
+            }
+
+            if (arena.Online && arena.mode == State.End)
+            {
+                arena.NetworkContinue();
+                return;
+            }
+
+            if (MenuNavigation.IsSettings(Current) && Current != Page.Defaults)
+                arena.ApplySettings();
+            if (arena.mode == State.End)
+            {
+                if (Current == Page.Round)
+                    ContinueRound();
+                else
+                    Lobby();
+                return;
+            }
+
+            if (arena.mode == State.Paused)
+            {
+                if (Current == Page.Pause)
+                    arena.mode = State.Fight;
+                else
+                    Open(Page.Pause);
+                return;
+            }
+
+            switch (Current)
+            {
+                case Page.Rules:
+                case Page.Map:
+                case Page.Bots:
+                    Lobby();
+                    return;
+                case Page.Room when arena.Online:
+                    arena.ExitRoom();
+                    return;
+            }
+
+            Page target = MenuNavigation.Parent(Current);
+            if (target == Page.Home) MainMenu();
+            else Open(target);
+        }
+    }
+}

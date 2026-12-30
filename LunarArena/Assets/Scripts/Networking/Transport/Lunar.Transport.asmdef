@@ -1,0 +1,8 @@
+{
+    "name": "Lunar.Transport",
+    "rootNamespace": "Lunar.Transport",
+    "references": [
+        "Lunar.Simulation"
+    ],
+    "noEngineReferences": true
+}
