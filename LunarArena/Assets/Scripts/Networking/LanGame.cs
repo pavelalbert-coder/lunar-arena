@@ -194,6 +194,7 @@ public partial class LunarArena
 
     private void Go()
     {
+        roundHeld = false;
         replication.Reset();
         remotePause = false;
         mode = State.Fight;
@@ -228,6 +229,13 @@ public partial class LunarArena
             ResetRound();
             Open(Page.Waiting);
             mode = State.Hangar;
+            return;
+        }
+
+        if (type == Msg.HoldRound)
+        {
+            int round = r.ReadInt32();
+            if (mode == State.End && !Finished && round == match.Round) roundHeld = true;
             return;
         }
 
@@ -324,17 +332,22 @@ public partial class LunarArena
 
         if (!Online || net.loading || !net.playing)
             return false;
+        if (windowExit && (Server || mode == State.End)) return true;
         if (mode == State.End)
         {
             Animate(Time.deltaTime);
             bool request = Server && net.skipRound == match.Round;
             net.skipRound = -1;
-            if (EnterPressed || (Finished ? Down(KeyCode.Escape) : Server && (request || RoundLeft <= 0)))
+            if (!Finished && Server && Down(KeyCode.Escape))
+            {
+                HoldNetworkRound();
+            }
+            else if (EnterPressed || (Finished ? Down(KeyCode.Escape) : Server && !roundHeld && (request || RoundLeft <= 0)))
                 NetworkContinue();
             return true;
         }
 
-        if (Down(KeyCode.Escape) || Down(KeyCode.P))
+        if (!windowExit && (Down(KeyCode.Escape) || Down(KeyCode.P)))
         {
             if (Server)
                 NetPause(mode == State.Fight);
@@ -349,7 +362,7 @@ public partial class LunarArena
 
         if (Server)
             return mode != State.Fight;
-        int keys = mode == State.Fight ? ReadKeys(0) | ((seats == 2 ? ReadKeys(1) : 5) << 5) : LanRoom.Idle;
+        int keys = !windowExit && mode == State.Fight ? ReadKeys(0) | ((seats == 2 ? ReadKeys(1) : 5) << 5) : LanRoom.Idle;
         var packet = replication.Drive(Now, keys);
         if (packet != null) net.SendNow(packet);
 
@@ -363,6 +376,13 @@ public partial class LunarArena
         return true;
     }
 
+    private void HoldNetworkRound()
+    {
+        if (!Server || roundHeld || mode != State.End || Finished) return;
+        roundHeld = true;
+        net.Send(Packet(Msg.HoldRound, w => w.Write(match.Round)));
+    }
+
     private void NetworkContinue()
     {
         if (page == Page.Round && Finished)
@@ -374,7 +394,7 @@ public partial class LunarArena
             else
                 LaunchRound(false);
         }
-        else if (!Finished && page == Page.Round)
+        else if (!Finished && !roundHeld && page == Page.Round)
             net.Send(Packet(Msg.SkipRound, w => w.Write(match.Round)));
     }
 }

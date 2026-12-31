@@ -424,18 +424,18 @@ class Tests
     private static void VerifyFeed()
     {
         var feed = new EliminationFeed();
-        feed.Add("A", 0);
-        feed.Add("B", 1);
+        feed.Add("A", "Target A", false, 0);
+        feed.Add("B", "Target B", false, 1);
         feed.Expire(2);
-        Check(feed.Count == 1 && feed[0] == "B", "Independent elimination expiry");
-        feed.Add("C", 10);
-        Check(feed.Count == 1 && feed[0] == "C", "Old entries stay hidden after a quiet period");
-        feed.Add("D", 10);
-        feed.Add("E", 10);
-        feed.Add("F", 10);
-        Check(feed.Count == 3 && feed[0] == "F" && feed[2] == "D", "Newest three eliminations");
+        Check(feed.Count == 1 && feed[0].Source == "B", "Independent elimination expiry");
+        feed.Add("C", "Target C", false, 10);
+        Check(feed.Count == 1 && feed[0].Source == "C", "Old entries stay hidden after a quiet period");
+        feed.Add("D", "Target D", true, 10);
+        feed.Add("E", "Target E", false, 10);
+        feed.Add("F", "Target F", false, 10);
+        Check(feed.Count == 3 && feed[0].Source == "F" && feed[2].Source == "D" && feed[2].Victim == "Target D" && feed[2].Award && !feed[0].Award, "Newest three eliminations");
         feed.Clear();
-        feed.Add("G", 0);
+        feed.Add("G", "Target G", false, 0);
         feed.Expire(2);
         Check(feed.Count == 0, "Round reset and exact expiry");
     }

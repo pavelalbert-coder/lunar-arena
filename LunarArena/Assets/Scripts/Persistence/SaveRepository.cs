@@ -151,7 +151,6 @@ namespace Lunar.Storage
             // Keep local controls even when storage is unavailable on return from simulation.
             beforeSimulation.en = opt.en;
             beforeSimulation.keys = opt.keys;
-            beforeSimulation.hints = opt.hints;
             beforeSimulation.hideTankNames = opt.hideTankNames;
             beforeSimulation.health = opt.health;
             beforeSimulation.bars = opt.bars;

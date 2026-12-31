@@ -33,7 +33,7 @@ Match coordinates round completion. MatchController tracks model choices, scores
 
 MatchOptions.Physics selects a profile for each round. PhysicsLevel order is shared with the menu, saves, RoomCodec and ImpactPhysics. Changing it needs migration. Use the current center, Cell.RotateTo and Cell.Distance2 for moving pieces. Field.Travel tests rotated squares across grid edges. BotRoute.Build uses surface costs. Field.MarkBlocked accounts for displaced objects.
 
-LanSession manages connections, LanRoom seats, LanWire transport and LanFrame snapshots. LanReplication schedules synchronization. The host computes knockback. RoomCodec sends rules and LanFrame carries tank motion and piece transforms under physics. Keep queued data immutable when reusing scratch buffers. Validate both peers after protocol changes. ImpactTests covers collisions, knockback, chaining, teleportation and position transfer.
+LanSession manages connections, LanRoom seats, LanWire transport and LanFrame snapshots. LanReplication schedules synchronization. The host computes knockback. RoomCodec sends rules and LanFrame carries tank motion and piece transforms under physics. Keep queued data immutable when reusing scratch buffers. The host can send HoldRound with the current round number to stop the countdown. Guests wait for the next host load. Older guests can still display a countdown because they do not recognize this message. Validate both peers after protocol changes. ImpactTests covers collisions, knockback, chaining, teleportation and position transfer.
 
 The Unity entry point clears LanWire.Diagnostic during subsystem registration. ReleaseValidation checks two muted Play Mode starts with domain reload disabled and exactly one listener each time.
 

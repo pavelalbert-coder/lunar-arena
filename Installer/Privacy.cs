@@ -11,6 +11,8 @@ using System.Text;
 // Inspect the final bytes without loading or running the installer.
 public sealed class LunarPrivacy
 {
+    public Dictionary<string,string> Executables { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public byte[] Uninstaller { get; private set; }
     readonly Dictionary<string,string> vendors = new(StringComparer.OrdinalIgnoreCase);
     readonly List<byte[]> personal = new();
     int vendorPaths, own, entries;
@@ -100,7 +102,7 @@ public sealed class LunarPrivacy
         var md = pe.GetMetadataReader();
         var dir = pe.PEHeaders.CorHeader.ResourcesDirectory;
         var block = pe.GetSectionData(dir.RelativeVirtualAddress).GetReader(0,dir.Size);
-        var required = new HashSet<string> { "game","art","catalog","terms","notes" };
+        var required = new HashSet<string> { "game","art","catalog","terms","notes","inventory","Uninstall.exe" };
         foreach (var handle in md.ManifestResources)
         {
             var item = md.GetManifestResource(handle);
@@ -109,7 +111,13 @@ public sealed class LunarPrivacy
             block.Offset = checked((int)item.Offset);
             int length = block.ReadInt32();
             if (length <= 0 || length > block.RemainingBytes) Reject(name,"resource size");
-            Inspect(key == "game" ? "game.zip" : key, block.ReadBytes(length));
+            var content = block.ReadBytes(length);
+            Inspect(key == "game" ? "game.zip" : key, content);
+            if (key == "Uninstall.exe")
+            {
+                Uninstaller = content;
+                Executables.Add(key, Convert.ToHexString(SHA256.HashData(content)));
+            }
         }
         if (required.Count != 0) Reject(name,"missing resources");
     }
@@ -130,6 +138,8 @@ public sealed class LunarPrivacy
             stream.ReadExactly(content);
             if (stream.ReadByte()!=-1) Reject(name,"entry length");
             Inspect(name,content,false,depth);
+            if (depth == 1 && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                Executables.Add(name, Convert.ToHexString(SHA256.HashData(content)));
         }
         if (seen.Count == 0) Reject("archive","empty");
         if (depth == 1 && (!seen.Contains("LunarArena.exe") || !seen.Contains("UnityPlayer.dll") ||

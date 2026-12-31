@@ -49,7 +49,6 @@ public partial class LunarArena
     }
 
     private bool ModeAvailable(bool network, int i) => CanStart(network || i == 1 ? 1 : 2);
-    private string NeedTwo => LocalText("Vyžaduje dva profily", "Requires two profiles");
 
     private int ChooseMode(bool network)
     {
@@ -59,7 +58,7 @@ public partial class LunarArena
         BackButton();
         if (!ModeAvailable(network,selectedMode))
         {
-            DisabledButton(1188,828,356,48,NeedTwo);
+            DisabledButton(1188,828,356,48,GameText.EnterSelect.Get(matchOptions.en));
             return -1;
         }
         return widgets.Button(1188, 828, 356, 48, GameText.EnterSelect.Get(matchOptions.en))
@@ -88,8 +87,7 @@ public partial class LunarArena
             RectFill(picture.x,picture.y,picture.width,picture.height,new Color(0,0,0,.4f));
             RectFill(x+10,596,458,3,HudStyle.OutDivider);
             Text(x+12,600,454,72,titles[i].ToUpperInvariant(),31,HudStyle.OutDim);
-            DisabledLock(x+107,690);
-            Text(x+42,674,424,58,NeedTwo,20,HudStyle.OutText);
+            DisabledLock(x+229,690);
             widgets.SkipCard();
             return false;
         }

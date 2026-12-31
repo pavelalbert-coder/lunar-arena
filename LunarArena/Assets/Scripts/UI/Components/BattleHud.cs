@@ -18,6 +18,7 @@ namespace Lunar.Interface
         private readonly EliminationFeed feed;
         private readonly System.Func<int, Color> paintFor;
         private readonly ArenaRim rim = new ArenaRim();
+        private readonly PlasmaShots plasma = new PlasmaShots();
         private MatchOptions matchOptions;
         private Duel duel;
         private float ui;
@@ -35,6 +36,7 @@ namespace Lunar.Interface
         internal void Release()
         {
             rim.Release();
+            plasma.Release();
             foreach (var circle in blastCircles) Object.Destroy(circle);
             Object.Destroy(clockFace);
             Object.Destroy(targetIcon);
@@ -94,6 +96,7 @@ namespace Lunar.Interface
                          "/" + matchOptions.roundCount;
             foreach (var t in duel.tanks)
             {
+                plasma.Prepare(t.id,paintFor(t.id));
                 vehicles[t.id] = portraits.Mini(t.id, t.type, paintFor(t.id), options[t.id].Pattern);
                 grayVehicles[t.id] = portraits.GrayMini(t.id);
                 traits[t.id] = t.id < options.local ? (options.en ? "PLAYER" : "HRÁČ")
@@ -461,20 +464,12 @@ namespace Lunar.Interface
         internal void Draw(float scale)
         {
             ui = scale;
+            float projection = Screen.height / (2*eye.orthographicSize*ui);
+            foreach (var shot in duel.shots)
+                plasma.Draw(duel.field,shot,Point(shot.x,shot.z),projection);
             StatusStrip();
             BombCountdown();
             TankIndicators();
-
-            foreach (var s in duel.shots)
-            {
-                Vector2 p = Point(s.x, s.z);
-                float h = Sin(PI * s.left / s.total);
-                RectFill(p.x - 5, p.y - 5, 10, 10, navy);
-                p.y -= 24 * h;
-                float r = 6 + 5 * h;
-                RectFill(p.x - r, p.y - r, 2 * r, 2 * r, paintFor(s.owner));
-                RectFill(p.x - 4, p.y - 4, 8, 8, paper);
-            }
 
             DrawEliminations();
         }
@@ -484,14 +479,45 @@ namespace Lunar.Interface
             feed.Expire(match.Elapsed);
             for (int age = 0; age < feed.Count; age++)
             {
-                int y = 780 + 25 * age;
+                int y = 774 + 32 * age;
+                var entry = feed[age];
                 Color background = navy;
-                background.a = age == 0 ? .92f : age == 1 ? .55f : .34f;
-                Color text = age == 0 ? gold : paper;
-                text.a = age == 0 ? 1f : age == 1 ? .73f : .50f;
-                RectFill(620, y, 360, 24, background);
-                Text(620, y, 360, 24, feed[age], 16, text);
+                background.a = age == 0 ? .60f : age == 1 ? .40f : .25f;
+                Color ink = age == 0 ? gold : paper;
+                ink.a = age == 0 ? 1f : age == 1 ? .8f : .65f;
+                RectFill(576, y, 448, 29, background);
+                Frame(576, y, 448, 29, new Color(ink.r, ink.g, ink.b, ink.a * .55f), 1f / GUI.matrix.m00);
+                Text(607, y, 172, 29, entry.Source, 16, ink);
+                Text(821, y, 172, 29, entry.Victim, 16, ink);
+                if (entry.Award) Trophy(new Vector2(594, y + 14), ink);
+                Impact(800, y + 14, ink);
+                Skull(1006, y + 14, ink, background);
             }
+        }
+
+        private static void Impact(float x, float y, Color ink)
+        {
+            RectFill(x-14,y-1,15,2,ink);
+            RectFill(x-9,y-5,6,2,ink);
+            RectFill(x-9,y+3,6,2,ink);
+            for (int i = 0; i < 8; i++)
+            {
+                var ray = new Vector2(Cos(i * PI / 4), Sin(i * PI / 4));
+                var center = new Vector2(x+5,y);
+                Line(center + ray * 3, center + ray * (i % 2 == 0 ? 10 : 7), 2, ink);
+            }
+        }
+
+        private static void Skull(float x, float y, Color ink, Color shadow)
+        {
+            RectFill(x-6,y-9,12,3,ink);
+            RectFill(x-9,y-6,18,10,ink);
+            RectFill(x-6,y+4,12,5,ink);
+            shadow.a = ink.a;
+            RectFill(x-6,y-3,5,5,shadow);
+            RectFill(x+1,y-3,5,5,shadow);
+            RectFill(x-1,y+2,2,3,shadow);
+            for (int i = -3; i <= 3; i += 3) RectFill(x+i,y+6,1,3,shadow);
         }
     }
 }

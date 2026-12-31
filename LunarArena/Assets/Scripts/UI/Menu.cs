@@ -83,12 +83,32 @@ public partial class LunarArena
         statusUntil = Time.unscaledTime + 2.6f;
     }
 
+    private bool windowExit, exitConfirmed;
+
+    // Keep the underlying screen intact when Windows requests a close.
+    private bool RequestWindowExit()
+    {
+        if (exitConfirmed) return true;
+        if (windowExit || page == Page.Exit) return false;
+        if (mode == State.Fight && Online && Server) NetPause(true);
+        windowExit = true;
+        widgets.ResetFocus();
+        return false;
+    }
+
+    private void CancelWindowExit()
+    {
+        windowExit = false;
+        widgets.ResetFocus();
+    }
+
     private void Quit()
     {
         Save();
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #else
+        exitConfirmed = true;
         Application.Quit();
 #endif
     }
@@ -97,19 +117,21 @@ public partial class LunarArena
     {
         if (Finished)
             return widgets.Button(508, y, 584, 58, GameText.Results.Get(matchOptions.en), true);
+        if (roundHeld)
+        {
+            if (Online && !Server)
+            {
+                DisabledButton(508, y, 584, 58, GameText.WaitingForTheHostToStart.Get(matchOptions.en));
+                return false;
+            }
+            return widgets.Button(508, y, 584, 58, LocalText("DALŠÍ KOLO", "NEXT ROUND"), true, 23);
+        }
         float seconds = RoundLeft;
         string label = GameText.NextRoundIn.Get(matchOptions.en) + Max(1, CeilToInt(seconds)) + " s";
-        RectFill(508, y, 584, 58, gold);
-        Text(508, y, 584, 58, label, 23, navy);
+        bool clicked = widgets.Button(508, y, 584, 58, label, true, 23);
         RectFill(508, y + 58, 584, 4, navy);
         RectFill(508, y + 58, 584 * seconds / RoundDelay, 4, cyan);
-        return false;
-    }
-
-    private void SkipHint(float y)
-    {
-        if (!Finished)
-            Text(410, y, 780, 32, GameText.EnterToStartNow.Get(matchOptions.en), 16, dim);
+        return clicked;
     }
 
     private bool ModeInput()
@@ -124,8 +146,6 @@ public partial class LunarArena
 
             if (matchOptions.local == 0)
             {
-                if (Down(KeyCode.R))
-                    repeat = !repeat;
                 if (Down(KeyCode.Plus) || Down(KeyCode.Equals) || Down(KeyCode.KeypadPlus))
                     simSpeed = Min(4, simSpeed * 2);
                 if (Down(KeyCode.Minus) || Down(KeyCode.KeypadMinus))
@@ -138,13 +158,14 @@ public partial class LunarArena
         if (mode == State.End)
         {
             Animate(Time.deltaTime);
-            if (matchOptions.local == 0 && (Down(KeyCode.R) || Down(KeyCode.Escape) || Finished && Down(KeyCode.Return)))
+            if (matchOptions.local == 0 && Finished && (Down(KeyCode.Escape) || EnterPressed))
                 repeat = false;
             if (page == Page.Round)
             {
                 if (!Finished)
                 {
-                    if (RoundLeft <= 0 || EnterPressed) ContinueRound();
+                    if (Down(KeyCode.Escape)) roundHeld = true;
+                    else if (EnterPressed || !roundHeld && RoundLeft <= 0) ContinueRound();
                     return true;
                 }
 
@@ -178,12 +199,20 @@ public partial class LunarArena
 
         if (widgets.Editing)
             return true;
+        MenuInput();
+        return true;
+    }
+
+    private void MenuInput()
+    {
         int move = (Down(KeyCode.DownArrow) || Down(KeyCode.RightArrow) || Down(KeyCode.Tab) ? 1 : 0) - (Down(KeyCode.UpArrow) || Down(KeyCode.LeftArrow) ? 1 : 0);
         widgets.Move(move);
 
         if (EnterPressed)
         {
-            if (mode == State.End && page == Page.Round)
+            if (windowExit)
+                widgets.Activate();
+            else if (mode == State.End && page == Page.Round)
                 ContinueRound();
             else if (!widgets.Keyboard && (page == Page.Room || page == Page.Simulation) && !Online)
                 Play();
@@ -193,7 +222,6 @@ public partial class LunarArena
                 widgets.Activate();
         }
 
-        return true;
     }
 
     private void Title(string text)
@@ -242,7 +270,19 @@ public partial class LunarArena
             if (page == Page.Results || page == Page.Report)
                 RectFill(0,0,1600,112,navy);
         }
-        if (Online && (mode == State.Paused || mode == State.End && page == Page.Round))
+        if (windowExit || page == Page.Exit)
+        {
+            Panel(425, 295, 750, 310);
+            Text(460, 340, 680, 80, GameText.QuitGame.Get(matchOptions.en), 36, paper);
+            if (widgets.Button(500, 475, 265, 60, GameText.Cancel.Get(matchOptions.en)))
+            {
+                if (windowExit) CancelWindowExit();
+                else Back();
+            }
+            if (widgets.Button(835, 475, 265, 60, GameText.Quit.Get(matchOptions.en), true))
+                Quit();
+        }
+        else if (Online && (mode == State.Paused || mode == State.End && page == Page.Round))
             NetworkOverlay();
         else
             switch (page)
@@ -276,17 +316,6 @@ public partial class LunarArena
                     break;
                 case Page.Profiles:
                     Profiles();
-                    break;
-                case Page.Exit:
-                    Panel(425, 295, 750, 310);
-                    Text(460, 340, 680, 80, GameText.QuitGame.Get(matchOptions.en), 36, paper);
-                    if (widgets.Button(500, 475, 265, 60, GameText.Cancel.Get(matchOptions.en)))
-                        Back();
-                    if (widgets.Button(835, 475, 265, 60, GameText.Quit.Get(matchOptions.en), true))
-                    {
-                        Quit();
-                    }
-
                     break;
                 default:
                     if (MenuNavigation.IsSettings(page))

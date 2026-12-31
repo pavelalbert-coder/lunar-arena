@@ -52,14 +52,13 @@ public partial class LunarArena
     {
         bool en = matchOptions.en;
         float y = Scoreboard.DrawRound(match, duel, hud, Online, en);
-        SkipHint(y);
-        if (RoundButton(y+37))
+        if (RoundButton(y))
         {
             if (Online) NetworkContinue();
             else ContinueRound();
             return;
         }
-        if (Online && !Finished && widgets.Button(508,y+110,584,46,Server ? GameText.Lobby3.Get(en) : GameText.Disconnect.Get(en)))
+        if (Online && !Finished && widgets.Button(508,y+73,584,46,Server ? GameText.Lobby3.Get(en) : GameText.Disconnect.Get(en)))
         {
             if (Server) net.Return();
             else ExitRoom();

@@ -101,10 +101,13 @@ public partial class LunarArena : MonoBehaviour
         hud = new BattleHud(eye, shop, match, feed, PaintFor);
         shop.Settle(ground);
         InitMenu();
+        if (!Application.isEditor && !GameAudio.Automated)
+            Application.wantsToQuit += RequestWindowExit;
     }
 
     private void OnDestroy()
     {
+        Application.wantsToQuit -= RequestWindowExit;
         saves.Dispose();
         if (aimIcon) Destroy(aimIcon);
         if (brainIcon) Destroy(brainIcon);
@@ -249,6 +252,13 @@ public partial class LunarArena : MonoBehaviour
 
     private void Update()
     {
+        if (windowExit)
+        {
+            if (net != null) LanUpdate();
+            if (Down(KeyCode.Escape)) CancelWindowExit();
+            else MenuInput();
+            return;
+        }
         if (bind < 0 && (mode == State.Fight || mode == State.Paused || page == Page.Home || page == Page.Audio || page == Page.Round) && Down(KeyCode.M))
         {
             muted = !muted;

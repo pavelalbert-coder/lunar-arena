@@ -208,54 +208,15 @@ internal sealed class Setup : Form
         }
     }
 
-    private async void Uninstall(object sender, EventArgs e)
+    private void Uninstall(object sender, EventArgs e)
     {
         if (busy || installed || selected == null || !selected.CanRemove) return;
-        var plan = selected;
-        using (var dialog = new Form { Text = "Uninstall Lunar Arena", StartPosition = FormStartPosition.CenterParent,
-            ClientSize = new Size(550, 196), BackColor = BackColor, ForeColor = ForeColor, Font = Font,
-            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false })
+        using (var dialog = new UninstallDialog(selected, desktopFolder))
         {
-            var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, BackColor = panel };
-            var confirm = new Button { Text = "Uninstall", DialogResult = DialogResult.OK, BackColor = panel };
-            cancel.SetBounds(258, 143, 125, 36);
-            confirm.SetBounds(398, 143, 125, 36);
-            dialog.Controls.Add(new Label { Left = 24, Top = 18, Width = 500, Height = 120, UseMnemonic = false,
-                Text = "Remove game files and matching shortcuts? Profiles, settings and modified files will stay on this PC.\n\n" + plan.Game });
-            dialog.Controls.AddRange(new Control[] { cancel, confirm });
-            dialog.CancelButton = dialog.AcceptButton = cancel;
-            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            dialog.ShowDialog(this);
+            if (dialog.Removed) Close();
+            else RefreshPlan();
         }
-        busy = true;
-        path.ReadOnly = true;
-        browse.Enabled = primary.Enabled = close.Enabled = desktop.Visible = remove.Visible = false;
-        message.Text = "Checking installed files…";
-        string result;
-        bool removed = false;
-        try
-        {
-            await Task.Run(delegate { Package.Remove(plan); });
-            removed = true;
-            bool clean = true;
-            foreach (string folder in new[] { plan.Root, desktopFolder })
-                try { Package.RemoveLink(folder, plan); } catch (Exception) { clean = false; }
-            try { Package.Forget(plan); } catch (Exception) { clean = false; }
-            result = clean ? "Uninstalled. Profiles and settings were kept. Any remaining files were left in place." :
-                "Game removed. Some shortcuts or setup settings could not be cleared.";
-        }
-        catch (Exception ex) { result = "Uninstall failed. " + ex.Message; }
-        finally
-        {
-            busy = path.ReadOnly = false;
-            browse.Enabled = close.Enabled = desktop.Visible = true;
-            RefreshPlan();
-        }
-        if (removed)
-        {
-            title.Text = "Lunar Arena removed";
-            close.Text = "Close";
-        }
-        message.Text = result;
     }
 
     private async void InstallOrPlay(object sender, EventArgs e)

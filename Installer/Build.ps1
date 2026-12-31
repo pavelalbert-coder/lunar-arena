@@ -1,15 +1,25 @@
 #requires -Version 7.0
 param(
     [string]$Version,
-    [string]$CertificateThumbprint,
+    [ValidatePattern('^[0-9a-fA-F]{40}$')][string]$CertificateThumbprint,
     [switch]$Portable,
     [switch]$RecordRelease,
-    [string]$TimestampUrl
+    [ValidatePattern('^https?://\S+$')][string]$TimestampUrl
 )
 . "$PSScriptRoot/ReleaseTools.ps1"
 . "$PSScriptRoot/Terms.ps1"
 . "$PSScriptRoot/Privacy.ps1"
 $ErrorActionPreference = 'Stop'
+if ([bool]$CertificateThumbprint -ne [bool]$TimestampUrl) {
+    throw 'Specify a certificate thumbprint and an RFC 3161 timestamp URL together.'
+}
+if ($CertificateThumbprint) {
+    $cert = Get-Item -LiteralPath "Cert:\CurrentUser\My\$CertificateThumbprint"
+    if (!$cert.HasPrivateKey -or $cert.NotBefore -gt (Get-Date) -or $cert.NotAfter -le (Get-Date) -or
+        $cert.EnhancedKeyUsageList.ObjectId -notcontains '1.3.6.1.5.5.7.3.3') {
+        throw 'A current code signing certificate with a private key is required.'
+    }
+}
 . "$PSScriptRoot/Candidate.ps1"
 $Version = Get-LunarProjectVersion $Version
 $root = Split-Path $PSScriptRoot -Parent
@@ -18,6 +28,7 @@ $output = if ($env:LUNAR_OUTPUT_DIR) { $env:LUNAR_OUTPUT_DIR } else { Join-Path 
 $tempRoot = if ($env:LUNAR_TEMP_DIR) { $env:LUNAR_TEMP_DIR } else { Join-Path $root 'work' }
 
 $candidate = Assert-LunarCandidate $src $Version
+Assert-LunarUnityHandler (Join-Path $src 'UnityCrashHandler64.exe')
 $work = Join-Path $tempRoot ("installer\" + [guid]::NewGuid().ToString('N'))
 
 . "$PSScriptRoot/Publish.ps1"
@@ -77,6 +88,9 @@ try {
         # Keep the Unity runtime intact. Never ship debugging, development or convenience files.
         if ($name -notmatch '^(D3D12|LunarArena_Data|MonoBleedingEdge)/|^(LunarArena|UnityCrashHandler64)\.exe$|^(UnityPlayer|concrt140|dstorage(core)?|msvcp140(_[a-z0-9_]+)?|vcruntime140(_[a-z0-9_]+)?)\.dll$') { continue }
         if ($name -match '\.(pdb|log|bak|tmp|cmd|ps1)$|(^|/)__MACOSX/|(^|/)(Thumbs.db|desktop.ini)$') { continue }
+        if ($name -match '\.(exe|bat|vbs|js|com|scr|msi)$' -and $name -notin 'LunarArena.exe','UnityCrashHandler64.exe') {
+            throw "Unexpected executable in player: $name"
+        }
         if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link $name" }
         $source = if ($name -eq 'LunarArena.exe') { Get-Item -LiteralPath $player } else { $file }
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source.FullName,$name) | Out-Null
@@ -87,27 +101,12 @@ try {
 if ($candidate -cne (Assert-LunarCandidate $src $Version)) { throw 'Candidate changed while packaging' }
 Assert-LunarPrivacy $payload
 $hash = Invoke-LunarScan $payload
-@"
-using System.Reflection;
-[assembly: AssemblyTitle("Lunar Arena Setup")]
-[assembly: AssemblyProduct("Lunar Arena")]
-[assembly: AssemblyCompany("Lunar Arena Project")]
-[assembly: AssemblyVersion("$Version.0")]
-[assembly: AssemblyFileVersion("$Version.0")]
-[assembly: AssemblyInformationalVersion("$Version")]
-[assembly: AssemblyDescription("Lunar Arena Windows installer")]
-internal static class Release
-{
-    internal const string Version = "$Version";
-    internal const string BuildId = "$id";
-    internal const string Digest = "$hash";
-    internal const long Size = ${bytes}L;
-}
-"@ | Set-Content "$work\Release.cs" -Encoding UTF8
+Write-LunarSetupMetadata $work $Version $id $hash $bytes
 $manifest = Join-Path $work 'setup.manifest'
-(Get-Content -Raw -LiteralPath "$PSScriptRoot\setup.manifest").Replace('version="1.0.0.0"', "version=""$Version.0""") |
-    Set-Content -LiteralPath $manifest -Encoding utf8
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:"$exe" /win32icon:"$PSScriptRoot\Bastion.ico" /win32manifest:"$manifest" /r:System.IO.Compression.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/resource:$notes,notes" "/resource:$terms,terms" "/resource:$payload,game" "/resource:$catalog,catalog" "/resource:$root\LunarArena\Assets\Resources\CommandArt.png,art" "$work\Release.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Package.cs"
+$uninstaller = New-LunarUninstaller $work $Version $payload
+Invoke-LunarSigning $uninstaller $CertificateThumbprint $TimestampUrl
+$null = Invoke-LunarScan $uninstaller
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:"$exe" /win32icon:"$PSScriptRoot\Bastion.ico" /win32manifest:"$manifest" /r:System.IO.Compression.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/resource:$notes,notes" "/resource:$terms,terms" "/resource:$payload,game" "/resource:$catalog,catalog" "/resource:$root\LunarArena\Assets\Resources\CommandArt.png,art" "/resource:$work\inventory.txt,inventory" "/resource:$uninstaller,Uninstall.exe" "$work\Release.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Package.cs" "$PSScriptRoot\Uninstall.cs"
 if ($LASTEXITCODE) {throw 'Setup compilation failed'}
 Assert-LunarMetadata $exe $Version 'Lunar Arena Setup'
 Invoke-LunarSigning $exe $CertificateThumbprint $TimestampUrl
@@ -116,13 +115,16 @@ $digest = Invoke-LunarScan $exe
 Write-LunarChecksum $exe $digest
 
 if ($Portable) {
+    $launcher = New-LunarLanLauncher $work $Version
+    Invoke-LunarSigning $launcher $CertificateThumbprint $TimestampUrl
+    $null = Invoke-LunarScan $launcher
     $portableFile = Join-Path $work "LunarArena-$Version-Windows-x64.zip"
     Copy-Item -LiteralPath $payload -Destination $portableFile
     $zip = [IO.Compression.ZipFile]::Open($portableFile,'Update')
     try {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$root/Docs/PLAYING.md",'PLAYING.md') | Out-Null
-        foreach ($name in 'Launch-Two-Windows.cmd','Launch-LAN.cmd') {
-            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$root/Distribution/$name",$name) | Out-Null
+        foreach ($name in 'Launch-Two-Windows.exe','Launch-LAN.exe') {
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$launcher,$name) | Out-Null
         }
     } finally { $zip.Dispose() }
     $zip = [IO.Compression.ZipFile]::OpenRead($portableFile)

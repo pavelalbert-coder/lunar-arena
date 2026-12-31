@@ -20,7 +20,7 @@ namespace Lunar.Settings
         public int roundCount = GameRules.DefaultRounds;
         public PhysicsLevel Physics = PhysicsLevel.Standard;
 
-        public bool mirror = true, gates = true, drops = true, newMap = false, health = true, bars = true, hints = true;
+        public bool mirror = true, gates = true, drops = true, newMap = false, health = true, bars = true;
         public const bool DefaultEnglish = true;
         public bool en = DefaultEnglish;
         // Missing in older saves, so names are visible on upgrade as well.

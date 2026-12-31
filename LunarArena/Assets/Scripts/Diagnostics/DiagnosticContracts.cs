@@ -60,8 +60,6 @@ namespace Lunar.Diagnostics
         void BeginProfiles();
         bool CanStart(int humans);
         void EditSeat(int slot);
-        string Hint(int i);
-        string KeyLabel(KeyCode k);
         bool ModeAvailable(bool network, int i);
         void Open(Page target);
         void SaveDraft();
@@ -94,6 +92,8 @@ namespace Lunar.Diagnostics
         bool Online { get; }
         LanRoom.Seat[] LanProfiles();
         int MyTank(int slotIndex);
+        bool RoundHeld { get; }
+        void HoldNetworkRound();
         void NetworkContinue();
         void ReadSettings(BinaryReader r);
         void ReceiveGame(Msg type, BinaryReader r);

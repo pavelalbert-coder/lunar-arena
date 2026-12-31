@@ -135,7 +135,7 @@ internal static class Package
         return plan;
     }
 
-    private static void EnsureLocalPath(string root, string file)
+    internal static void EnsureLocalPath(string root, string file)
     {
         if (!file.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
         for (string p = file; p != null; p = Path.GetDirectoryName(p))
@@ -161,7 +161,7 @@ internal static class Package
             bool retainBackup = false;
             try
             {
-                var files = new List<string>();
+                var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 long total = 0;
                 int percent = 1;
                 byte[] buffer = new byte[131072];
@@ -180,7 +180,7 @@ internal static class Package
                             try { using (File.Open(dest, FileMode.Open, FileAccess.Read, FileShare.None)) { } }
                             catch (IOException) { throw new IOException("Close all game windows and try again."); }
                         }
-                        files.Add(name);
+                        files.Add(dest, file);
                         Directory.CreateDirectory(Path.GetDirectoryName(file));
                         using (var input = entry.Open())
                         using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -197,23 +197,42 @@ internal static class Package
                         }
                     }
                 }
-                if (total != Release.Size || !files.Contains("LunarArena.exe")) throw new InvalidDataException();
+                if (total != Release.Size || !files.ContainsKey(Path.Combine(p.Game, "LunarArena.exe")))
+                    throw new InvalidDataException();
+                if (p.Game != p.Root)
+                {
+                    string dest = Path.Combine(p.Root, "Uninstall.exe");
+                    EnsureLocalPath(p.Root, dest);
+                    if (File.Exists(dest))
+                    {
+                        var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(dest);
+                        if (p.Previous == null || info.CompanyName != "Lunar Arena Project" ||
+                            info.FileDescription != "Lunar Arena Uninstaller" ||
+                            (info.ProductVersion != p.Previous.ToString() && info.ProductVersion != Release.Version))
+                            throw new IOException("An unrelated Uninstall.exe already exists in this folder.");
+                    }
+                    string staged = Path.Combine(stage, Guid.NewGuid().ToString("N"));
+                    using (var input = Resource("Uninstall.exe"))
+                    using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        input.CopyTo(output);
+                    files.Add(dest, staged);
+                }
                 var undo = new Stack<Action>();
                 try
                 {
                     foreach (var item in files)
                     {
-                        string dest = Path.Combine(p.Game, item);
+                        string dest = item.Key;
                         EnsureLocalPath(p.Root, dest);
                         Directory.CreateDirectory(Path.GetDirectoryName(dest));
                         if (File.Exists(dest))
                         {
-                            string old = Path.Combine(stage, "backup", item);
+                            string old = Path.Combine(stage, "backup", dest.Substring(p.Root.Length + 1));
                             Directory.CreateDirectory(Path.GetDirectoryName(old));
                             File.Move(dest, old);
                             undo.Push(delegate { File.Move(old, dest); });
                         }
-                        File.Move(Path.Combine(stage, item), dest);
+                        File.Move(item.Value, dest);
                         undo.Push(delegate { File.Delete(dest); });
                     }
                 }
@@ -256,7 +275,9 @@ internal static class Package
             if (key == null || !String.Equals(p.Root, key.GetValue("Path") as string, StringComparison.OrdinalIgnoreCase)
                 || p.BuildId != key.GetValue("Build") as string) return;
             foreach (string name in new[] { "Path", "Version", "Build" }) key.DeleteValue(name, false);
+            if (key.ValueCount != 0 || key.SubKeyCount != 0) return;
         }
+        Registry.CurrentUser.DeleteSubKey(Settings, false);
     }
 
     internal static void RemoveLink(string folder, Plan p)
@@ -269,32 +290,47 @@ internal static class Package
     }
 
     // Only take files that still match this exact package. Never recursively delete the target.
-    internal static void Remove(Plan requested)
+    internal static bool Remove(Plan requested)
     {
         var p = Inspect(requested.Root);
         if (!p.CanRemove || !requested.CanRemove || p.Game != requested.Game)
             throw new IOException("Use the matching installer for this installation.");
+        using (var payload = Resource("game"))
+            if (payload != null) VerifyPayload(payload);
         var files = new List<string>();
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using (var data = Resource("game"))
+        bool unchanged = true;
+        using (var inventory = new StreamReader(Resource("inventory")))
         using (var sha = SHA256.Create())
         {
-            VerifyPayload(data);
-            using (var zip = new ZipArchive(data, ZipArchiveMode.Read))
-            foreach (var entry in zip.Entries)
+            string line;
+            while ((line = inventory.ReadLine()) != null)
             {
-                string dest = Path.GetFullPath(Path.Combine(p.Game, entry.FullName));
+                if (line.Length < 66 || line[64] != ' ') throw new InvalidDataException();
+                string dest = Path.GetFullPath(Path.Combine(p.Game, line.Substring(65)));
                 EnsureLocalPath(p.Game, dest);
-                if (!File.Exists(dest)) continue;
-                using (var input = entry.Open())
-                using (var local = File.Open(dest, FileMode.Open, FileAccess.Read, FileShare.None))
+                if (File.Exists(dest))
                 {
-                    if (entry.Length != local.Length ||
-                        !System.Linq.Enumerable.SequenceEqual(sha.ComputeHash(input), sha.ComputeHash(local))) continue;
+                    using (var local = File.Open(dest, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                        if (BitConverter.ToString(sha.ComputeHash(local)).Replace("-", "") == line.Substring(0, 64))
+                            files.Add(dest);
+                        else unchanged = false;
+                    }
                 }
-                files.Add(dest);
                 for (string dir = Path.GetDirectoryName(dest); dir.Length >= p.Game.Length; dir = Path.GetDirectoryName(dir))
                     folders.Add(dir);
+            }
+            // Setup can remove the matching uninstaller here. The standalone EXE is still in use.
+            string tool = Path.Combine(p.Root, "Uninstall.exe");
+            EnsureLocalPath(p.Root, tool);
+            using (var embedded = Resource("Uninstall.exe"))
+            if (embedded != null && File.Exists(tool))
+            using (var local = File.Open(tool, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                if (System.Linq.Enumerable.SequenceEqual(sha.ComputeHash(embedded), sha.ComputeHash(local)))
+                    files.Add(tool);
+                else unchanged = false;
             }
         }
         string backup = Path.Combine(Path.GetDirectoryName(p.Root), ".lunar-" + Guid.NewGuid().ToString("N"));
@@ -304,7 +340,7 @@ internal static class Package
         {
             for (; moved < files.Count; moved++)
             {
-                EnsureLocalPath(p.Game, files[moved]);
+                EnsureLocalPath(p.Root, files[moved]);
                 File.Move(files[moved], Path.Combine(backup, moved.ToString()));
             }
         }
@@ -321,15 +357,17 @@ internal static class Package
             Directory.Delete(backup);
             throw;
         }
-        Directory.Delete(backup, true);
+        for (int i = 0; i < moved; i++) File.Delete(Path.Combine(backup, i.ToString()));
+        Directory.Delete(backup);
         var ordered = new List<string>(folders);
         ordered.Sort((a,b) => b.Length.CompareTo(a.Length));
         foreach (string dir in ordered)
         {
-            try { Directory.Delete(dir); }
+            try { EnsureLocalPath(p.Root, dir); Directory.Delete(dir); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+        return unchanged;
     }
 
     // IShellLinkW keeps paths outside the Windows system code page intact.

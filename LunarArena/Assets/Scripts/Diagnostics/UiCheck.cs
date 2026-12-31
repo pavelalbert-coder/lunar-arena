@@ -124,6 +124,10 @@ namespace Lunar.Diagnostics
                     yield return new WaitForSecondsRealtime(.35f);
                     ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Simulation.png"));
                     yield return new WaitForSecondsRealtime(.25f);
+                    menuHost.Open(Page.Bots);
+                    yield return new WaitForSecondsRealtime(.35f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Bots.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
                     matchHost.MatchOptions = original;
                 }
                 if (screen == Page.Rules)
@@ -181,6 +185,20 @@ namespace Lunar.Diagnostics
                 }
                 if (screen == Page.Battle)
                 {
+                    matchHost.Mode = State.Paused;
+                    menuHost.Open(Page.Pause);
+                    yield return new WaitForSecondsRealtime(.35f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Pause.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
+                    menuHost.Open(Page.Exit);
+                    yield return new WaitForSecondsRealtime(.35f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Exit.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
+                    bool prompted = menuHost.Page == Page.Exit;
+                    menuHost.Back();
+                    if (!prompted || menuHost.Page != Page.Pause || matchHost.Mode != State.Paused)
+                        throw new System.InvalidOperationException("Exit cancellation did not return to pause.");
+                    menuHost.Back();
                     var duel = battleView.Duel;
                     // Request a drop only in a live round. A pending bomb may still
                     // finish normally while the game resolves the last elimination.
@@ -261,7 +279,7 @@ namespace Lunar.Diagnostics
                     menuHost.Data.Assign(matchHost.MatchOptions.names,1,"Pilot");
                     menuHost.Data = SaveRepository.Decode<Store>(JsonUtility.ToJson(menuHost.Data));
                     menuHost.Data.NormalizeSeats(matchHost.MatchOptions.names);
-                    valid &= menuHost.Data.Keyboard(0) == 1 && menuHost.Hint(0).Contains(menuHost.KeyLabel(matchHost.MatchOptions.keys[9]));
+                    valid &= TankInput.Offset(menuHost.Data.Keyboard(0)) == 5;
                     menuHost.StatusUntil = 0;
                     foreach (Page single in new[]{Page.Profiles,Page.Local,Page.Host,Page.IP})
                     {

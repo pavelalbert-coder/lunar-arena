@@ -339,7 +339,7 @@ namespace Lunar.Transport
                 return;
             }
 
-            if (playing && (kind == Msg.Frame || kind == Msg.Pause))
+            if (playing && (kind == Msg.Frame || kind == Msg.Pause || kind == Msg.HoldRound))
                 GameMessage?.Invoke(kind, r);
         }
 

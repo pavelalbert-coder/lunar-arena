@@ -44,6 +44,94 @@ internal static class Metadata { static void Main() {} }
     return $target
 }
 
+function Write-LunarSetupMetadata([string]$Work, [string]$Version, [string]$Id, [string]$Hash, [long]$Bytes) {
+@"
+using System.Reflection;
+#if UNINSTALLER
+[assembly: AssemblyTitle("Lunar Arena Uninstaller")]
+[assembly: AssemblyDescription("Lunar Arena Windows uninstaller")]
+#else
+[assembly: AssemblyTitle("Lunar Arena Setup")]
+[assembly: AssemblyDescription("Lunar Arena Windows installer")]
+#endif
+[assembly: AssemblyProduct("Lunar Arena")]
+[assembly: AssemblyCompany("Lunar Arena Project")]
+[assembly: AssemblyVersion("$Version.0")]
+[assembly: AssemblyFileVersion("$Version.0")]
+[assembly: AssemblyInformationalVersion("$Version")]
+internal static class Release
+{
+    internal const string Version = "$Version";
+    internal const string BuildId = "$id";
+    internal const string Digest = "$hash";
+    internal const long Size = ${bytes}L;
+}
+"@ | Set-Content "$work\Release.cs" -Encoding UTF8
+$manifest = Join-Path $work 'setup.manifest'
+(Get-Content -Raw -LiteralPath "$PSScriptRoot\setup.manifest").Replace('version="1.0.0.0"', "version=""$Version.0""") |
+    Set-Content -LiteralPath $manifest -Encoding utf8
+}
+
+function New-LunarUninstaller([string]$Work, [string]$Version, [string]$Payload) {
+    # Bind removal to the final, optionally signed bytes without installing a second copy of the game.
+    $inventory = Join-Path $Work 'inventory.txt'
+    $zip = [IO.Compression.ZipFile]::OpenRead($Payload)
+    try {
+        $lines = foreach ($entry in $zip.Entries) {
+            $stream = $entry.Open()
+            try { (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash + ' ' + $entry.FullName }
+            finally { $stream.Dispose() }
+        }
+        [IO.File]::WriteAllLines($inventory, [string[]]$lines)
+    } finally { $zip.Dispose() }
+    $target = Join-Path $Work 'Uninstall.exe'
+    $arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001','/define:UNINSTALLER',
+        "/out:$target","/win32icon:$PSScriptRoot\Bastion.ico","/win32manifest:$Work\setup.manifest",
+        '/r:System.IO.Compression.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',
+        "/resource:$Work\Builds.txt,catalog","/resource:$inventory,inventory",
+        "$Work\Release.cs","$PSScriptRoot\Package.cs","$PSScriptRoot\Uninstall.cs")
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @arguments | Out-Host
+    if ($LASTEXITCODE) { throw 'Uninstaller compilation failed' }
+    Assert-LunarMetadata $target $Version 'Lunar Arena Uninstaller'
+    return $target
+}
+
+function New-LunarLanLauncher([string]$Work, [string]$Version) {
+    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+    $target = Join-Path $Work 'Launch-LAN.exe'
+    $metadata = Join-Path $Work 'LanVersion.cs'
+    @"
+using System.Reflection;
+[assembly: AssemblyTitle("Lunar Arena LAN Launcher")]
+[assembly: AssemblyProduct("Lunar Arena")]
+[assembly: AssemblyCompany("Lunar Arena Project")]
+[assembly: AssemblyVersion("$Version.0")]
+[assembly: AssemblyFileVersion("$Version.0")]
+[assembly: AssemblyInformationalVersion("$Version")]
+"@ | Set-Content -LiteralPath $metadata -Encoding utf8
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 /out:"$target" /win32icon:"$PSScriptRoot\Bastion.ico" $metadata "$PSScriptRoot\..\Distribution\LanLauncher.cs"
+    if ($LASTEXITCODE) { throw 'LAN launcher compilation failed' }
+    Assert-LunarMetadata $target $Version 'Lunar Arena LAN Launcher'
+    return $target
+}
+
+function Assert-LunarSignature([string]$Path, [string]$Thumbprint) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.Thumbprint -ne $Thumbprint) { throw "Unexpected signature for $Path" }
+}
+
+function Assert-LunarUnityHandler([string]$Path) {
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if ((Get-Content -LiteralPath "$PSScriptRoot/VendorDebug.txt") -notcontains "UnityCrashHandler64.exe $hash") {
+        throw 'Unexpected Unity crash handler. Review the vendor inventory.'
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
+        throw 'Cannot verify the original Unity crash handler signature.'
+    }
+}
+
 function Invoke-LunarSigning([string]$Path, [string]$Thumbprint, [string]$TimestampUrl) {
     if (!$Thumbprint -and !$TimestampUrl) { return }
     if ($Thumbprint -notmatch '^[0-9a-f]{40}$' -or $TimestampUrl -notmatch '^https?://\S+$') {
@@ -60,9 +148,7 @@ function Invoke-LunarSigning([string]$Path, [string]$Thumbprint, [string]$Timest
     if ($LASTEXITCODE) { throw "Signing failed for $Path" }
     & $tool.FullName verify /pa /all /tw $Path
     if ($LASTEXITCODE) { throw "Signature verification failed for $Path" }
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
-        $signature.SignerCertificate.Thumbprint -ne $Thumbprint) { throw "Unexpected signature for $Path" }
+    Assert-LunarSignature $Path $Thumbprint
 }
 
 function Assert-LunarScanResult([int]$ExitCode, [string[]]$Lines, [string]$File) {

@@ -110,7 +110,7 @@ namespace Lunar.Diagnostics
                     !System.Linq.Enumerable.SequenceEqual(defaults.volumes, AudioProfiles.Presets[0]) ||
                     defaults.audioProfile != 0 || !defaults.stereo || !defaults.adaptiveMusic ||
                     defaults.res != 0 || defaults.display != 1 || defaults.quality != 2 || defaults.fps != 1 ||
-                    !defaults.shadows || !defaults.effects || !defaults.confirm) return false;
+                    !defaults.shadows || !defaults.effects) return false;
                 settings.volumes[0] = 37;
                 match.roundCount = 8;
                 match.Bonuses[1] = new BonusSetting(false, 2);
@@ -701,6 +701,15 @@ namespace Lunar.Diagnostics
                 // Cover host confirmation, guest confirmation and the full automatic countdown.
                 bool automatic = round == 3;
                 float began = battleView.Now;
+                // The final frame and hold message may reach a guest in the same network tick.
+                if (host || round > 1) valid &= !networkHost.RoundHeld;
+                if (round == 1)
+                {
+                    if (host) networkHost.HoldNetworkRound();
+                    while (!networkHost.RoundHeld && battleView.Now - began < 2) yield return null;
+                    valid &= networkHost.RoundHeld;
+                    Debug.Log("ROUND HOLD CHECK " + (networkHost.RoundHeld ? "OK" : "FAILED"));
+                }
                 if ((round == 1 && host) || (round == 2 && !host))
                 {
                     yield return new WaitForSecondsRealtime(.4f);
@@ -714,7 +723,7 @@ namespace Lunar.Diagnostics
                     valid &= battleView.Now - began >= GameRules.RoundDelay - .15f;
                     Debug.Log($"COUNTDOWN CHECK elapsed={battleView.Now-began:0.00}");
                 }
-                valid &= matchHost.Mode == State.Fight && battleView.Duel.tanks[0].kills == 0 &&
+                valid &= !networkHost.RoundHeld && matchHost.Mode == State.Fight && battleView.Duel.tanks[0].kills == 0 &&
                          battleView.Duel.tanks[0].points == 0 && battleView.Match.TotalKills(0) == winsA && battleView.Match.Points[0] == winsA * 230;
                 if (!valid) Debug.LogError($"Next round state={matchHost.Mode} page={menuHost.Page} total={battleView.Match.Points[0]}");
                 if (!valid) break;

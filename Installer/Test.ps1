@@ -66,6 +66,12 @@ $progress = [Action[int]]{param($n) $script:last = $n}
 $plan = Get-SetupPlan $target 'Install'
 Invoke-SetupStep 'Install' @($plan,$progress)
 Assert-Setup ($script:last -eq 100) 'installation'
+$uninstall = Join-Path $target 'Uninstall.exe'
+Assert-LunarMetadata $uninstall $Version 'Lunar Arena Uninstaller'
+$embedded = $assembly.GetManifestResourceStream('Uninstall.exe')
+try { $toolHash = (Get-FileHash -InputStream $embedded).Hash }
+finally { $embedded.Dispose() }
+Assert-Setup ((Get-FileHash -LiteralPath $uninstall).Hash -ceq $toolHash) 'installed uninstaller'
 Assert-Setup ((Get-Content -LiteralPath "$game\LICENSES.txt" -Raw -Encoding utf8) -ceq (Get-LunarTerms)) 'installed terms'
 Invoke-SetupStep 'CreateLink' @($target,$plan)
 $linkPath = Join-Path $target 'Lunar Arena.lnk'
@@ -87,6 +93,7 @@ try {
 } finally { $locked.Dispose() }
 Invoke-SetupStep 'Install' @($plan,$progress)
 Assert-Setup ((Get-Item "$game\LunarArena.exe").Length -gt 50000) 'repair'
+Assert-Setup ((Get-FileHash -LiteralPath $uninstall).Hash -ceq $toolHash) 'uninstaller after repair'
 Assert-Setup ((Get-Content -LiteralPath "$game\LICENSES.txt" -Raw -Encoding utf8) -ceq (Get-LunarTerms)) 'installed terms'
 $boot = "$game\LunarArena_Data\boot.config"
 if ($Prior) {
@@ -154,6 +161,7 @@ try {
 Invoke-SetupStep 'Remove' @($plan)
 Invoke-SetupStep 'RemoveLink' @($target,$plan)
 Assert-Setup (!(Test-Path -LiteralPath $linkPath)) 'shortcut removed'
+Assert-Setup (!(Test-Path -LiteralPath $uninstall)) 'uninstaller removed'
 Assert-Setup (@($files | Where-Object { Test-Path -LiteralPath $_.FullName }).Count -eq 0) 'runtime removed'
 Assert-Setup ((Get-Content $marker) -eq 'preserve') 'retained user data'
 Assert-Setup ((Get-FileHash -LiteralPath $fixture).Hash -eq $fixtureHash) 'retained profile'

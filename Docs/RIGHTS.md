@@ -6,6 +6,8 @@ The [game and asset terms](../Installer/GameTerms.txt) allow use, modification a
 
 ## Sources and dependencies
 
+- Docs/Media contains original in-game captures under the [game and asset terms](../Installer/GameTerms.txt). LunarArena-Menu.png shows the 1.1.0 English menu with a test profile. LunarArena-Chaos.gif combines six 4v4 development gameplay clips with added planet names and progress marks. The GIF was resized and palette-encoded without audio.
+
 - Models contains Blender scenes, generators and exporters. FleetStudy uses the system Bahnschrift font. The font file is excluded.
 - ChatGPT assisted with CommandArt, LanArt, LanIslands, LocalArt, OrbitalBay and PanelArt illustrations. The distributed CommandArt and LocalArt textures use replacement sky details in the profile area. Models also contains terrain and tank preview tools.
 - AudioTools contains synthesis tools. The game terms cover sound and music assets, including musical content embedded in scripts.

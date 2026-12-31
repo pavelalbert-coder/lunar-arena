@@ -20,7 +20,8 @@ namespace Lunar.Transport
 #pragma warning restore UAL0013
         internal static void ResetDiagnostics() => Diagnostic = null;
         internal static void Report(Exception error) => Diagnostic?.Invoke(error);
-        public const int Version = 0x1741554C, Discovery = 39771;
+        // 1.1.0 adds HoldRound. Older peers cannot keep the countdown in sync.
+        public const int Version = 0x1841554C, Discovery = 39771;
         public enum Msg : byte
         {
             Challenge,
@@ -39,7 +40,8 @@ namespace Lunar.Transport
             Return,
             Wait,
             SkipRound,
-            ProfileUpdate
+            ProfileUpdate,
+            HoldRound
         }
 
         public static byte[] Packet(Msg kind, Action<BinaryWriter> payload = null)

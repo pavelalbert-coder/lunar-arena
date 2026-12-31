@@ -18,12 +18,6 @@ public partial class LunarArena
             if (p == Page.Stats && !MenuNavigation.IsStats(Current)) arena.BeginStats();
             if (p == Page.Hangar)
                 arena.selected = Clamp(arena.selected, 0, GameRules.ModelCount-1);
-            if (p == Page.Exit && !arena.preferences.confirm)
-            {
-                arena.Quit();
-                return;
-            }
-
             if (arena.data.users.Count == 0 && p == Page.Home) p = Page.Profiles;
             if (p == Page.Profiles && !(Current == Page.Exit && arena.data.users.Count == 0 && arena.draft != null)) arena.BeginProfiles();
             if (Current == Page.Audio && p != Current) arena.sound.StopPreview();

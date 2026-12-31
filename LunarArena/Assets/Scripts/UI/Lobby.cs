@@ -35,8 +35,8 @@ public partial class LunarArena
     private static string[] MakeChoices(bool en) => System.Array.ConvertAll(ModelOrder,
         id => id == GameRules.RandomModel ? GameText.Random.Get(en) : Duel.Names[id]);
     private string[] TankChoices => matchOptions.en ? ChoicesEn : ChoicesCs;
-    private int ChooseTank(float x, float y, int id) =>
-        ModelOrder[widgets.Choice(x, y, 332, ModelIndex(id), TankChoices)];
+    private int ChooseTank(float y, int id) =>
+        ModelOrder[widgets.Choice(373, y, 350, ModelIndex(id), TankChoices)];
     private string[] Levels => GameText.BotDifficulties.Get(matchOptions.en);
     private string[] Roles => GameText.BotPersonalities.Get(matchOptions.en);
     private string[] Sizes => GameText.AutomaticSmallMediumLarge.Get(matchOptions.en);
@@ -103,32 +103,7 @@ public partial class LunarArena
         }
         else if (page == Page.Bots)
         {
-            Panel(56, 202, 1488, 596);
-            Left(85, 221, 228, GameText.Crew.Get(matchOptions.en), 18, dim);
-            Left(345, 221, 300, GameText.Model.Get(matchOptions.en), 18, dim);
-            NpcHeading(706, 221, false);
-            NpcHeading(1080, 221, true);
-            if (widgets.Button(78, 267, 234, 44, GameText.ApplyToAll.Get(matchOptions.en), true, 16))
-            {
-                for (int i = matchOptions.local; i < matchOptions.Count; i++)
-                {
-                    matchOptions[i].Model = groupType;
-                    matchOptions[i].Skill = groupSkill;
-                    matchOptions[i].Style = groupStyle;
-                }
-            }
-
-            groupType = ChooseTank(340, 267, groupType);
-            groupSkill = widgets.Choice(700, 267, 347, groupSkill, Levels);
-            groupStyle = widgets.Choice(1072, 267, 440, groupStyle, Roles);
-            for (int i = matchOptions.local; i < matchOptions.Count; i++)
-            {
-                float y = 328 + (i - matchOptions.local) * 57;
-                Left(90, y, 220, NameOf(i) + "    /    " + (i < matchOptions.A ? "A" : "B"), 20, i < matchOptions.A ? cyan : paints[3]);
-                matchOptions[i].Model = ChooseTank(340, y, matchOptions[i].Model);
-                matchOptions[i].Skill = widgets.Choice(700, y, 347, matchOptions[i].Skill, Levels);
-                matchOptions[i].Style = widgets.Choice(1072, y, 440, matchOptions[i].Style, Roles);
-            }
+            NpcTable(false);
         }
         else
         {
@@ -172,13 +147,8 @@ public partial class LunarArena
 
             if (sim)
                 repeat = Toggle(977, 689, 539, GameText.Repeat.Get(matchOptions.en), repeat);
-            Left(977, 741, 534, GameText.RoundCount.Get(matchOptions.en) + "    /    " + matchOptions.roundCount, 17, dim);
         }
 
-        if (sim && page == Page.Simulation)
-            Left(280, 828, 805, GameText.SimulationControls.Get(matchOptions.en), 17, cyan);
-        else if (page == Page.Bots)
-            Left(280, 828, 794, GameText.DifficultyAffectsAimAndReactionTimePersonality.Get(matchOptions.en), 16, dim);
         if (Online)
         {
             if (roomChanges.Changed(previous, matchOptions, match.MapSeed))
@@ -186,6 +156,58 @@ public partial class LunarArena
         }
         else if (widgets.Button(1120, 825, 424, 56, sim ? GameText.StartSimulation.Get(matchOptions.en) : GameText.StartMatch.Get(matchOptions.en), true))
             Play();
+    }
+
+    private void NpcTable(bool readOnly)
+    {
+        Panel(56, 202, 1488, 596);
+        RectFill(72, 218, 1456, 39, navy);
+        Text(86, 218, 174, 39, "NPC", 18, cyan, false);
+        Text(272, 218, 88, 39, matchOptions.en ? "TEAM" : "TÝM", 18, cyan, false);
+        Text(373, 218, 350, 39, GameText.Model.Get(matchOptions.en), 18, cyan, false);
+        NpcHeading(832, 215, false);
+        NpcHeading(1210, 215, true);
+        if (!readOnly)
+        {
+            RectFill(72, 263, 1456, 60, Hex("413327"));
+            if (widgets.Button(86, 271, 274, 44, GameText.ApplyToAll.Get(matchOptions.en), true, 16))
+            {
+                for (int i = matchOptions.local; i < matchOptions.Count; i++)
+                {
+                    matchOptions[i].Model = groupType;
+                    matchOptions[i].Skill = groupSkill;
+                    matchOptions[i].Style = groupStyle;
+                }
+            }
+            groupType = ChooseTank(271, groupType);
+            groupSkill = widgets.Choice(735, 271, 361, groupSkill, Levels);
+            groupStyle = widgets.Choice(1109, 271, 402, groupStyle, Roles);
+        }
+
+        int split = Online ? net.room.Split : matchOptions.A;
+        for (int i = matchOptions.local; i < matchOptions.Count; i++)
+        {
+            int row = i - matchOptions.local;
+            int y = (readOnly ? 268 : 334) + row * 56;
+            bool first = i < split;
+            RectFill(72, y, 1456, 51, row % 2 == 0 ? Hex("182C40") : Hex("112236"));
+            RectFill(72, y, 7, 51, first ? paints[0] : paints[3]);
+            Text(86, y, 174, 51, NameOf(i), 19, paper, false);
+            Text(272, y, 88, 51, first ? "A" : "B", 19, first ? cyan : paints[3]);
+            var npc = matchOptions[i];
+            if (readOnly)
+            {
+                Text(373, y, 350, 51, TankChoices[ModelIndex(npc.Model)], 18, paper);
+                Text(735, y, 361, 51, Levels[npc.Skill], 18, paper);
+                Text(1109, y, 402, 51, Roles[npc.Style], 18, paper);
+            }
+            else
+            {
+                npc.Model = ChooseTank(y + 4, npc.Model);
+                npc.Skill = widgets.Choice(735, y + 4, 361, npc.Skill, Levels);
+                npc.Style = widgets.Choice(1109, y + 4, 402, npc.Style, Roles);
+            }
+        }
     }
 
     private void RulesPanel(bool readOnly)

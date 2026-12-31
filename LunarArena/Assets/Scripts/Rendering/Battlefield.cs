@@ -7,6 +7,8 @@ using static Lunar.Graphics.Workshop;
 
 public partial class LunarArena
 {
+    // The exported disks have unit radius. Match the bomb casing's half-width.
+    private const float SupplyScale = .82f;
     private Transform pod;
     private Transform[] pods = new Transform[3];
     private Material[] signs = new Material[3];
@@ -25,10 +27,11 @@ public partial class LunarArena
         salvage = new[]{shop.dark, shop.ash, shop.steel, graphics.Paint(Hex("F5B435")), graphics.Paint(Hex("DC5114")), graphics.Paint(Hex("B0A99E"))};
         pod = new GameObject("Orbital supply").transform;
         pod.SetParent(transform);
-        var colors = "101623 495769 BCCDDD 00A55D 37FF8A 0081CC 2FD5FF DC5606 FFAC19 FFF8DE".Split(' ');
+        pod.localScale = Vector3.one * SupplyScale;
+        var colors = "090F18 495769 889BB3 008444 1CE52B 0069AD 095BFF BB4303 FF4207".Split(' ');
         var materials = new Material[colors.Length];
         for (int j = 0; j < colors.Length; j++)
-            materials[j] = graphics.Paint(Hex(colors[j]), j == 4 || j == 6 || j == 8 || j == 9);
+            materials[j] = graphics.Paint(Hex(colors[j]), j == 4 || j == 6 || j == 8);
         string[] models = {"MedPod", "JetPod", "AmmoPod"};
         for (int n = 0; n < 3; n++)
         {
@@ -183,7 +186,7 @@ public partial class LunarArena
         DropPose(pod, p, d.eta);
         float f = Clamp01(d.eta / Duel.Drop.FallTime);
         beacon.tr.position = p + Vector3.up * .21f;
-        beacon.tr.localScale = Vector3.one * (2.68f + f * 1.55f + .13f * Sin(phase * (d.life < 3 ? 15 : 6)));
+        beacon.tr.localScale = Vector3.one * SupplyScale * (2.68f + f * 1.55f + .13f * Sin(phase * (d.life < 3 ? 15 : 6)));
         pulses.SetPulse(beacon, hues[k], false);
     }
 }

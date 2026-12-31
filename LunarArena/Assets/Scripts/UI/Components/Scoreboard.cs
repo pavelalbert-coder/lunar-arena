@@ -15,7 +15,7 @@ namespace Lunar.Interface
 
         internal static float DrawRound(MatchController match, Duel duel, BattleHud hud, bool online, bool en)
         {
-            float height = 297 + 48*duel.tanks.Length + (online ? 62 : 0);
+            float height = 260 + 48*duel.tanks.Length + (online ? 62 : 0);
             float top = 458 - height/2;
             NeonFrame(new Rect(208,top,1184,height),slate,16);
             Left(250,top+22,310,hud.RoundLabel,22,dim);

@@ -57,8 +57,8 @@ try {
     $players += Start-ArenaCheck server "-localLanCheck $port"
     Start-Sleep -Seconds 3
     $players += Start-ArenaCheck client "-localLanCheck $port -guestProfile"
-    Assert-ArenaCheck $players[1] server @('LAN CHECK OK host map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','REMATCH CHECK OK')
-    Assert-ArenaCheck $players[2] client @('LAN CHECK OK guest map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','REMATCH CHECK OK')
+    Assert-ArenaCheck $players[1] server @('ROUND HOLD CHECK OK','LAN CHECK OK host map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','REMATCH CHECK OK')
+    Assert-ArenaCheck $players[2] client @('ROUND HOLD CHECK OK','LAN CHECK OK guest map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','REMATCH CHECK OK')
     $port = Get-Random -Minimum 45001 -Maximum 49000
     $players += Start-ArenaCheck coopHost "-localLanCheck $port -coopCheck"
     Start-Sleep -Seconds 3

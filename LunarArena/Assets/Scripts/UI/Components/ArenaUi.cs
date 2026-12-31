@@ -35,6 +35,23 @@ namespace Lunar.Interface
             GUI.Label(new Rect(x, y, w, h), s, label);
         }
 
+        internal static void Trophy(Vector2 centre, Color ink)
+        {
+            void Stroke(float a, float b, float c, float d) =>
+                Line(centre + new Vector2(a,b), centre + new Vector2(c,d), 2, ink);
+            Stroke(-6,-9,6,-9);
+            for (int sign=-1;sign<=1;sign+=2)
+            {
+                Stroke(6*sign,-9,5*sign,0);
+                Stroke(5*sign,0,0,4);
+                Stroke(6*sign,-7,10*sign,-7);
+                Stroke(10*sign,-7,9*sign,-2);
+                Stroke(9*sign,-2,5*sign,0);
+            }
+            Stroke(0,4,0,9);
+            Stroke(-5,9,5,9);
+        }
+
         internal static void Line(Vector2 a, Vector2 b, float width, Color c)
         {
             var old = GUI.matrix;

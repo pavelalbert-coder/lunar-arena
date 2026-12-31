@@ -23,7 +23,7 @@ SENSITIVE = re.compile(
 EMAIL = re.compile(
     rb"[\w.+-]{1,64}@[\w.-]{1,250}\.[a-zA-Z]{2,}\b"
 )
-REQUIRED = {"Distribution/Launch-LAN.cmd", "Distribution/Launch-Two-Windows.cmd",
+REQUIRED = {"Distribution/Launch-LAN.cmd", "Distribution/Launch-Two-Windows.cmd", "Distribution/LanLauncher.cs",
             "Docs/PLAYING.md", "Tests/compile-test.ps1", "Tests/Capture.ps1", "Tests/Replay-Bombs.txt",
             "Installer/Privacy.cs", "Installer/Privacy.ps1", "Installer/VendorDebug.txt", "Tests/Privacy.ps1",
             "Installer/GameTerms.txt", "Installer/ThirdPartyNotices.txt", "Installer/Terms.ps1",

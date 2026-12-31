@@ -142,10 +142,11 @@ class LanTests
         guest.Ready(true);
         host.Ready(true, 1);
         Until(() => guest.room.CanStart, "ready again");
-        int frames = 0, events = 0;
+        int frames = 0, events = 0, heldRound = 0;
         bool running = false;
         guest.GameMessage = (m, r) =>
         {
+            if (m == Msg.HoldRound) heldRound = r.ReadInt32();
             if (m == Msg.Load)
                 Check(r.ReadInt32() == 81, "host match seed");
             if (m == Msg.Frame)
@@ -159,6 +160,8 @@ class LanTests
         guest.Started = () => running = true;
         host.Load(Packet(Msg.Load, w => w.Write(81)), now);
         Until(() => running && !host.loading, "load barrier");
+        host.Send(Packet(Msg.HoldRound, w => w.Write(2)));
+        Until(() => heldRound == 2, "host holds the round countdown");
         guest.Send(Packet(Msg.SkipRound, w => w.Write(2)));
         Until(() => host.skipRound == 2, "guest requests next round on host");
         int keys = LanRoom.Input(1, -1, true) | (LanRoom.Input(-1, 1, false) << 5);

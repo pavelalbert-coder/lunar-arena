@@ -111,7 +111,7 @@ public partial class LunarArena
     private void NpcHeading(float x, float y, bool personality)
     {
         string title = personality ? GameText.Personality.Get(matchOptions.en) : GameText.Difficulty.Get(matchOptions.en);
-        NpcLabel(new Rect(x,y,190,44),personality,title,false,x,true);
+        NpcLabel(new Rect(x,y,190,44),personality,title,false,Mathf.Min(x,1110),true);
     }
 
     private void NpcLabel(Rect box, bool personality, string value, bool random, float tipX, bool heading=false)
@@ -123,7 +123,7 @@ public partial class LunarArena
         GUI.color = ink;
         GUI.DrawTexture(new Rect(box.x+8,box.y+10,24,24),personality ? brainIcon : aimIcon);
         GUI.color = Color.white;
-        Text(box.x+38,box.y,box.width-39,44,value,heading ? 17 : 16,heading ? dim : paper,false,TextAnchor.MiddleLeft);
+        Text(box.x+38,box.y,box.width-39,44,value,heading ? 17 : 16,heading ? cyan : paper,false,TextAnchor.MiddleLeft);
         if (!box.Contains(Event.current.mousePosition)) return;
         Frame(box.x+1,box.y,box.width-2,44,ink,1f/GUI.matrix.m00);
         tipOrigin = new Vector2(tipX,heading ? box.yMax+8 : box.center.y-46);
@@ -156,8 +156,7 @@ public partial class LunarArena
     private bool ProfileButton(float y, int slot, bool lan)
     {
         if (!widgets.Button(lan ? 780 : 762, y+(lan ? 6 : 4), lan ? 124 : 138, 42,
-                LocalText("PROFIL","PROFILE"),false,17) &&
-            !widgets.Button(90,y+4,164,45,"",false,17,true)) return false;
+                LocalText("PROFIL","PROFILE"),false,17)) return false;
         EditSeat(slot);
         return true;
     }

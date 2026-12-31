@@ -141,7 +141,6 @@ public partial class LunarArena
                 if (bind >= 0) settingFocus = bind % 5;
                 SetCaption(actions[settingFocus], KeyLabel(matchOptions.keys[settingFocus]) + " / " + KeyLabel(matchOptions.keys[settingFocus + 5]));
 
-                Left(x, 651, w, GameText.HoldSeveralControlsTogetherDetectedKeysLightUp.Get(matchOptions.en), 17, dim);
                 if (widgets.Button(x, 708, w, 45, GameText.DefaultKeys.Get(matchOptions.en)))
                     matchOptions.keys = new MatchOptions().keys;
 
@@ -150,8 +149,6 @@ public partial class LunarArena
                 matchOptions.hideTankNames = !SettingToggle(0, 244, GameText.TankPlayerName.Get(matchOptions.en), !matchOptions.hideTankNames);
                 matchOptions.health = SettingToggle(1, 324, GameText.TankHealth.Get(matchOptions.en), matchOptions.health);
                 matchOptions.bars = SettingToggle(2, 404, GameText.GunStatus.Get(matchOptions.en), matchOptions.bars);
-                matchOptions.hints = SettingToggle(3, 484, GameText.ControlHints.Get(matchOptions.en), matchOptions.hints);
-                preferences.confirm = SettingToggle(4, 564, GameText.ConfirmExit.Get(matchOptions.en), preferences.confirm);
 
                 break;
             case Page.Network:
@@ -173,7 +170,7 @@ public partial class LunarArena
                 if (widgets.Button(x, 355, w, 58, GameText.RestoreDefaults.Get(matchOptions.en), true))
                 {
                     preferences = new Preferences();
-                    matchOptions.health = matchOptions.bars = matchOptions.hints = true;
+                    matchOptions.health = matchOptions.bars = true;
                     matchOptions.hideTankNames = false;
                     matchOptions.en = MatchOptions.DefaultEnglish;
                     matchOptions.keys = new MatchOptions().keys;

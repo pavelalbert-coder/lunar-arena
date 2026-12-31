@@ -64,13 +64,13 @@ public partial class LunarArena
         public bool CanStart(int humans) => game.CanStart(humans);
         public void EditSeat(int slot) => game.EditSeat(slot);
         public void Go() => game.Go();
-        public string Hint(int i) => game.Hint(i);
-        public string KeyLabel(KeyCode k) => game.KeyLabel(k);
         public LanRoom.Seat[] LanProfiles() => game.LanProfiles();
         public void LaunchRound(bool first) => game.LaunchRound(first);
         public void Lobby() => game.Lobby();
         public bool ModeAvailable(bool network, int i) => game.ModeAvailable(network, i);
         public int MyTank(int slotIndex) => game.MyTank(slotIndex);
+        public bool RoundHeld => game.roundHeld;
+        public void HoldNetworkRound() => game.HoldNetworkRound();
         public void NetworkContinue() => game.NetworkContinue();
         public void Open(Page target) => game.Open(target);
         public void ReadSettings(BinaryReader r) => game.ReadSettings(r);

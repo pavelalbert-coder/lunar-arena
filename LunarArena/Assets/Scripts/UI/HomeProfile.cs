@@ -10,11 +10,6 @@ public partial class LunarArena
     private void HomeProfile()
     {
         var card = new Rect(1092,12,498,166);
-        if (widgets.CustomButton(card, out bool hover))
-        {
-            Open(Page.Profiles);
-            return;
-        }
         if (Event.current.type != EventType.Repaint) return;
 
         // Sample the sky behind the active profile card.
@@ -25,7 +20,7 @@ public partial class LunarArena
 
         var glass = HudPanel;
         glass.a = .4f;
-        NeonFrame(card,hover ? gold : HudBlue,15,glass);
+        NeonFrame(card,HudBlue,15,glass);
         Line(new Vector2(1303,18),new Vector2(1282,172),1.5f,slate);
         RectFill(1312,96,257,1.5f,slate);
         RectFill(1396,110,1.5f,47,slate);
@@ -64,17 +59,7 @@ public partial class LunarArena
         }
         else if (kind == 1)
         {
-            Stroke(-6,-9,6,-9,HudAmber);
-            for (int sign=-1;sign<=1;sign+=2)
-            {
-                Stroke(6*sign,-9,5*sign,0,HudAmber);
-                Stroke(5*sign,0,0,4,HudAmber);
-                Stroke(6*sign,-7,10*sign,-7,HudAmber);
-                Stroke(10*sign,-7,9*sign,-2,HudAmber);
-                Stroke(9*sign,-2,5*sign,0,HudAmber);
-            }
-            Stroke(0,4,0,9,HudAmber);
-            Stroke(-5,9,5,9,HudAmber);
+            Trophy(centre, HudAmber);
         }
         else
         {

@@ -123,16 +123,18 @@ public partial class LunarArena
         Left(998,600,310,settingTitle,23);
         Text(1280,600,240,44,settingValue,16,gold,true,TextAnchor.MiddleRight);
         HelpParagraph(new Rect(996,646,528,108), SettingsHint());
+        if (page == Page.Keys)
+            HelpParagraph(new Rect(996,710,528,54), GameText.HoldSeveralControlsTogetherDetectedKeysLightUp.Get(matchOptions.en), true);
     }
 
-    private void HelpParagraph(Rect area, string value)
+    private void HelpParagraph(Rect area, string value, bool accent = false)
     {
         if (settingHelp == null)
         {
             settingHelp = new GUIStyle(GUI.skin.label)
             { wordWrap = true, alignment = TextAnchor.UpperLeft, fontSize = 18, richText = false };
-            settingHelp.normal.textColor = dim;
         }
+        settingHelp.normal.textColor = accent ? cyan : dim;
         GUI.Label(area, value, settingHelp);
     }
 

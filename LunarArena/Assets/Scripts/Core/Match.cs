@@ -19,8 +19,10 @@ public partial class LunarArena
     private void Elimination(int id)
     {
         int attacker = duel.tanks[id].killer;
-        feed.Add((ExplosionRules.FromBomb(attacker) ? LocalText("BOMBA","BOMB") :
-            attacker < 0 ? GameText.Mine.Get(matchOptions.en) : NameOf(attacker)) + "   >   " + NameOf(id), match.Elapsed);
+        string source = ExplosionRules.FromBomb(attacker) ? LocalText("BOMBA","BOMB") :
+            attacker < 0 ? GameText.Mine.Get(matchOptions.en) : NameOf(attacker);
+        bool award = attacker >= 0 && attacker != id && duel.tanks[attacker].side != duel.tanks[id].side;
+        feed.Add(source, NameOf(id), award, match.Elapsed);
     }
 
     private readonly PlanetDeck planets = new PlanetDeck(new System.Random());
@@ -39,6 +41,7 @@ public partial class LunarArena
 
     private const float RoundDelay = GameRules.RoundDelay;
     private float overAt;
+    private bool roundHeld;
     private float RoundLeft => Max(0, RoundDelay - (Time.unscaledTime - overAt));
     private static bool EnterPressed => Down(KeyCode.Return) || Down(KeyCode.KeypadEnter);
 
@@ -63,6 +66,7 @@ public partial class LunarArena
         sound.EndRound(duel.winner, team, team < 0 || (second >= 0 && duel.tanks[second].side != team));
         match.Collect(duel, pilots);
         Open(Page.Round);
+        roundHeld = false;
         overAt = Time.unscaledTime;
         if (Finished)
         {

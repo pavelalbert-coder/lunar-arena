@@ -5,7 +5,7 @@ namespace Lunar.Settings
     internal sealed class Preferences
     {
         public int res = 1, display = 0, quality = 2, fps = 1, adapter;
-        public bool shadows = true, effects = true, confirm = true, visible = true;
+        public bool shadows = true, effects = true, visible = true;
         // Keep the first six channel indices stable in saved preferences.
         public int[] volumes = (int[])AudioProfiles.Presets[0].Clone();
         public int audioProfile;

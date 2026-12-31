@@ -57,6 +57,7 @@ $stats.recent = @([ordered]@{
     hits=4; shots=7; damage=60; rebounds=0
 })
 $old | ConvertTo-Json -Depth 60 -Compress | Set-Content -LiteralPath "$dir/player-1.json" -Encoding utf8 -NoNewline
+$originalHash = (Get-FileHash -LiteralPath "$dir/player-1.json").Hash
 $new = Invoke-SaveVersion $Build 'next' 'Lunar.Diagnostics' $Version
 if (($new.profiles.users.name -join ',') -cne 'owner,next') { throw 'Profile migration failed' }
 
@@ -77,9 +78,29 @@ foreach ($sample in @($owner.stats.pvp[0], $owner.stats.recent[0])) {
     } finally { $sample.kills-- }
 }
 Write-Output 'PROFILE HISTORY OK totals and recent, two negative controls'
+$retiredControls = [version]$PriorVersion -lt [version]'1.1.0' -and [version]$Version -ge [version]'1.1.0'
+if ($retiredControls) {
+    # Only the two retired controls may disappear. Compare every remaining field below.
+    foreach ($section in 'match','simulation','preferences') {
+        $field = if ($section -eq 'preferences') { 'confirm' } else { 'hints' }
+        if ($null -eq $old.$section) { continue }
+        if ($old.$section.$field -isnot [bool] -or $null -ne $new.$section.PSObject.Properties[$field]) {
+            throw "Unexpected migration of $section.$field"
+        }
+        $old.$section.PSObject.Properties.Remove($field)
+        Write-Output "RETIRED SETTING OK $section.$field"
+    }
+}
 foreach ($key in 'schema','match','preferences','simulation','hasSimulation') {
     if (($old.$key | ConvertTo-Json -Depth 60 -Compress) -cne ($new.$key | ConvertTo-Json -Depth 60 -Compress)) { throw "Changed $key" }
 }
-if (Get-ChildItem $dir -Filter *.bak) { throw 'Unexpected backup for unchanged format' }
+$backups = @(Get-ChildItem $dir -Filter *.bak -File)
+if ($retiredControls) {
+    if ($backups.Count -ne 1 -or $backups[0].Name -notmatch '^player-1\.json\.[a-f0-9]{32}\.bak$' -or
+        (Get-FileHash -LiteralPath $backups[0].FullName).Hash -cne $originalHash) {
+        throw 'Expected one byte-identical backup of the original save'
+    }
+    Write-Output 'ORIGINAL SAVE BACKUP OK'
+} elseif ($backups.Count) { throw 'Unexpected backup for unchanged format' }
 Write-Output "SAVE UPGRADE OK $PriorVersion -> $Version"
 Remove-LunarScratch $scratch
