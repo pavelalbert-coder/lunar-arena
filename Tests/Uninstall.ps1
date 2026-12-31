@@ -24,9 +24,9 @@ try {
     $common = @('/nologo','/target:exe','/platform:x64','/codepage:65001','/main:UninstallTests',
         '/r:System.IO.Compression.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',
         "/resource:$work\Builds.txt,catalog","/resource:$work\inventory.txt,inventory","/win32manifest:$work\setup.manifest",
-        "$work\Release.cs","$installer\Package.cs","$installer\Uninstall.cs",
+        "$work\Release.cs","$installer\Package.cs","$installer\LanFirewall.cs","/resource:$installer\LanRules.ps1,lanRules","$installer\Uninstall.cs",
         "$PSScriptRoot\InstallerStorageTests.cs","$PSScriptRoot\UninstallTests.cs")
-    & $compiler "/out:$work\Probe.exe" /define:REMOVAL_TEST "/resource:$payload,game" "/resource:$tool,Uninstall.exe" @common "$installer\Setup.cs"
+    & $compiler "/out:$work\Probe.exe" /define:REMOVAL_TEST "/resource:$payload,game" "/resource:$tool,Uninstall.exe" "/resource:$PSScriptRoot\..\LunarArena\Assets\Resources\CommandArt.png,art" @common "$installer\Setup.cs"
     if ($LASTEXITCODE) { throw 'Removal test compilation failed' }
     & "$work\Probe.exe" $work
     if ($LASTEXITCODE) { throw 'Removal tests failed' }

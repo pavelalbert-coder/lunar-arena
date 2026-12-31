@@ -106,7 +106,7 @@ $manifest = Join-Path $work 'setup.manifest'
 $uninstaller = New-LunarUninstaller $work $Version $payload
 Invoke-LunarSigning $uninstaller $CertificateThumbprint $TimestampUrl
 $null = Invoke-LunarScan $uninstaller
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:"$exe" /win32icon:"$PSScriptRoot\Bastion.ico" /win32manifest:"$manifest" /r:System.IO.Compression.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/resource:$notes,notes" "/resource:$terms,terms" "/resource:$payload,game" "/resource:$catalog,catalog" "/resource:$root\LunarArena\Assets\Resources\CommandArt.png,art" "/resource:$work\inventory.txt,inventory" "/resource:$uninstaller,Uninstall.exe" "$work\Release.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Package.cs" "$PSScriptRoot\Uninstall.cs"
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:"$exe" /win32icon:"$PSScriptRoot\Bastion.ico" /win32manifest:"$manifest" /r:System.IO.Compression.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/resource:$PSScriptRoot\LanRules.ps1,lanRules" "$PSScriptRoot\LanFirewall.cs" "/resource:$notes,notes" "/resource:$terms,terms" "/resource:$payload,game" "/resource:$catalog,catalog" "/resource:$root\LunarArena\Assets\Resources\CommandArt.png,art" "/resource:$work\inventory.txt,inventory" "/resource:$uninstaller,Uninstall.exe" "$work\Release.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Package.cs" "$PSScriptRoot\Uninstall.cs"
 if ($LASTEXITCODE) {throw 'Setup compilation failed'}
 Assert-LunarMetadata $exe $Version 'Lunar Arena Setup'
 Invoke-LunarSigning $exe $CertificateThumbprint $TimestampUrl

@@ -73,6 +73,15 @@ public partial class LunarArena
         public void HoldNetworkRound() => game.HoldNetworkRound();
         public void NetworkContinue() => game.NetworkContinue();
         public void Open(Page target) => game.Open(target);
+        public void ShowConnectionTimeout()
+        {
+            // Documentation address only. The screenshot must never contact a host.
+            game.failure = "timeout";
+            game.failedEndpoint = "192.0.2.1 : 7777";
+            game.failedLocal = null;
+            game.failedAfterConnect = false;
+            game.Open(Page.Lost);
+        }
         public void ReadSettings(BinaryReader r) => game.ReadSettings(r);
         public void ReceiveGame(Msg type, BinaryReader r) => game.ReceiveGame(type, r);
         public void Roll() => game.Roll();

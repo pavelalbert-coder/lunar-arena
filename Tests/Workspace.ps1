@@ -1,3 +1,27 @@
+# Keep the executable path independent of timestamps and output languages.
+# New-LunarScratch refuses a concurrent run or a directory left over from a crash.
+function New-LunarTestPlayer([ValidateSet('Capture','Performance')][string]$Suite, [string]$Source) {
+    $work = [IO.Path]::GetFullPath("$PSScriptRoot/../work")
+    $parent = Join-Path $work $Suite
+    foreach ($dir in $work,$parent) {
+        if (!(Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Path $dir -ErrorAction Stop }
+        if ((Get-Item -LiteralPath $dir -Force).Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+            throw "Unexpected link in test path: $dir"
+        }
+    }
+    if ($parent.StartsWith($Source.TrimEnd('\','/') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Keep test players outside the source build'
+    }
+    $scratch = New-LunarScratch $parent 'Player'
+    try {
+        Copy-Item -LiteralPath $Source -Destination "$($scratch.Path)/Game" -Recurse -ErrorAction Stop
+        $scratch
+    } catch {
+        Remove-LunarScratch $scratch
+        throw
+    }
+}
+
 # Only directories created exclusively by the current run may be removed.
 function New-LunarScratch([string]$Parent, [string]$Leaf) {
     $base = (Get-Item -LiteralPath $Parent -Force).FullName.TrimEnd('\','/')

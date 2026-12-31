@@ -29,6 +29,8 @@ public partial class LunarArena
     private readonly MotionBuffer motion = new MotionBuffer();
     private bool oldRun, remotePause;
     private string failure = "", hostIP = "";
+    private string failedEndpoint, failedLocal;
+    private bool failedAfterConnect;
     private int pageOffset;
 
     private void StopLan()
@@ -52,6 +54,10 @@ public partial class LunarArena
 
     private void Fail(string code)
     {
+        bool guest = net != null && !net.Host && code != "listen";
+        failedEndpoint = guest ? address.Trim() + " : " + net.port : null;
+        failedLocal = guest ? net.LocalAddress?.ToString() : null;
+        failedAfterConnect = guest && net.TcpConnected;
         StopLan();
         mode = State.Hangar;
         failure = code;
@@ -136,7 +142,7 @@ public partial class LunarArena
         catch (Exception e)
         {
             Debug.LogWarning(e.Message);
-            Fail(hosting ? "listen" : "connection");
+            Fail(hosting ? "listen" : LanSession.ConnectionError(e));
         }
     }
 
@@ -302,7 +308,8 @@ public partial class LunarArena
 
     private bool LanUpdate()
     {
-        if (page == Page.Browse)
+        // Automated screenshots must not open a LAN listener or capture nearby room names.
+        if (page == Page.Browse && !RunMode.Automated)
         {
             try
             {

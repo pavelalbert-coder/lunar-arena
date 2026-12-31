@@ -2,6 +2,12 @@
 
 Read LICENSES.txt before playing. Keep the game files together and run LunarArena.exe. Create a profile on first launch. English is the default even on a Czech PC. Select **Settings → Language** to change it and apply the change. Restoring defaults selects English and keeps your profiles. The installed and portable editions share profiles on the same Windows account. Back up the entire Saves folder under %USERPROFILE%\AppData\LocalLow\Lunar Arena Project\Lunar Arena before moving to another PC.
 
+## Optional LAN access during installation
+
+On a trusted home network, select **Allow LAN** and choose the adapter by its local IPv4 address. This is off by default. Windows asks for administrator approval. Declining still lets you play locally. Setup creates inbound rules only for the installed game, the chosen adapter, its current Private or Public profile and its local IPv4 subnet. Use this only on a network you trust, even if Windows labels it Public. Domain networks and portable copies are excluded.
+
+The rules cover TCP 7777 for hosting and UDP 39771 for discovery. A custom TCP port needs a matching rule. Setup preserves existing blocks and manual exceptions. A block can take precedence over an allow rule. If the adapter, network or profile changes, review the rules in Windows Firewall. Both uninstall options request removal of this installation's own Setup rules when present.
+
 ## Repair or uninstall
 
 Close all game windows, including portable copies. Open **Uninstall.exe** next to the **Game** folder, or run the matching Setup, select the installation folder and choose **Uninstall**.
@@ -43,6 +49,10 @@ For several windows on one PC, run Launch-Two-Windows.exe or use Launch-LAN.exe 
 1. Choose Network play → Create game. Leave the adapter on Auto. Include NPCs in the capacity. For a local test you can hide the room.
 2. In each other window, choose Network play → Direct connection. Use 127.0.0.1 only when the host runs on this PC.
 3. Each guest PC confirms readiness once for its local players. The host starts the game. PvP requires players on both teams.
+
+### Connection problems
+
+If a room is missing, try the host's address directly. If that works, check the room visibility and incoming UDP on the browsing PC. A visible room confirms discovery only. If TCP fails, check the host's address, port and inbound firewall rules. A timeout alone cannot identify the cause. If TCP succeeded, check the room, password, capacity and game versions. The failure screen reports the connection stage, destination and local IP when available.
 
 ## Audio
 

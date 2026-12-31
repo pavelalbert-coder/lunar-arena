@@ -13,6 +13,8 @@ internal static class UninstallTests
     {
         try
         {
+            string command = LanFirewall.Command("Check", @"C:\Test's & Games\Game\LunarArena.exe", null);
+            Check(command.Contains("function Invoke-LunarRules") && !command.Contains("Test's"), "embedded LAN rule command");
 #if UNINSTALLER
             // Use the standalone path with a locked image and no Setup payload.
             string root = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
@@ -28,6 +30,16 @@ internal static class UninstallTests
             string result = Removal.Run(target, "", false, null);
             Check(!Directory.Exists(target.Game) && File.Exists(Path.Combine(root, "Uninstall.exe")), result);
 #else
+            string empty = Directory.CreateDirectory(Path.Combine(args[0], "Fresh")).FullName;
+            Registry.Setup.SetValue("Path", empty);
+            using (var setup = new Setup(args[0]))
+            {
+                System.Windows.Forms.CheckBox lan = null;
+                foreach (System.Windows.Forms.Control control in setup.Controls)
+                    if (control.Text.StartsWith("Allow LAN")) lan = control as System.Windows.Forms.CheckBox;
+                Check(lan != null && !lan.Checked && lan.Enabled, "LAN requires explicit opt-in");
+            }
+            Registry.Setup.DeleteValue("Path", false);
             Run(args[0], false);
             Run(args[0], true);
             Run(args[0], true, true);

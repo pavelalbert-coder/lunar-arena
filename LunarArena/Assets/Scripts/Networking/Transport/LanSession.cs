@@ -16,6 +16,23 @@ namespace Lunar.Transport
         public int id = -1, port;
         public int skipRound = -1;
         public string error = "";
+        public bool TcpConnected { get; private set; }
+        public IPAddress LocalAddress { get; private set; }
+
+        public static string ConnectionError(Exception exception)
+        {
+            if (!(exception is SocketException socket)) return "connection";
+            switch (socket.SocketErrorCode)
+            {
+                case SocketError.ConnectionRefused: return "refused";
+                case SocketError.TimedOut: return "timeout";
+                case SocketError.AccessDenied: return "denied";
+                case SocketError.HostUnreachable:
+                case SocketError.NetworkUnreachable:
+                case SocketError.NetworkDown: return "unreachable";
+                default: return "connection";
+            }
+        }
         public Action Changed, Started, Returned;
         public Action<Msg, BinaryReader> GameMessage;
         public Action<BinaryWriter> WriteRules;
@@ -434,7 +451,7 @@ namespace Lunar.Transport
                 {
                     if (!queued && room == null && now - since > 9)
                     {
-                        error = "timeout";
+                        error = TcpConnected ? "handshake" : "timeout";
                         Dispose();
                         return;
                     }
@@ -442,6 +459,8 @@ namespace Lunar.Transport
                     if (connecting != null && pending.IsCompleted)
                     {
                         connecting.EndConnect(pending);
+                        TcpConnected = true;
+                        LocalAddress = ((IPEndPoint)connecting.LocalEndPoint).Address;
                         server = new Link(connecting, now);
                         connecting = null;
                     }
@@ -453,7 +472,7 @@ namespace Lunar.Transport
                         if (server.dead)
                         {
                             if (error == "")
-                                error = "lost";
+                                error = server.VersionMismatch ? "version" : "lost";
                             Dispose();
                         }
                     }
@@ -462,7 +481,7 @@ namespace Lunar.Transport
             catch (Exception e)
             {
                 LanWire.Report(e);
-                error = "connection";
+                error = ConnectionError(e);
                 Dispose();
             }
         }

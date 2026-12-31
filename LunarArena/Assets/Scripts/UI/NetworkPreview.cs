@@ -48,6 +48,20 @@ public partial class LunarArena
                 return GameText.CannotHostCheckThePortAndAdapter.Get(matchOptions.en);
             case "discovery":
                 return GameText.DiscoveryUnavailableTryDirectIp.Get(matchOptions.en);
+            case "refused":
+                return LocalText("Cílový počítač odmítl spojení.", "The destination refused the connection.");
+            case "timeout":
+                return LocalText("Hostitel včas neodpověděl.", "The host did not respond in time.");
+            case "unreachable":
+                return LocalText("Síť nebo hostitel nejsou dostupní.", "The network or host is unreachable.");
+            case "denied":
+                return LocalText("Systém nepovolil síťové spojení.", "The system denied network access.");
+            case "handshake":
+                return LocalText("Hostitel včas nepotvrdil vstup do hry.", "The host did not complete the game handshake in time.");
+            case "version":
+                return LocalText("Nekompatibilní síťový protokol.", "Incompatible network protocol.");
+            case "lost":
+                return LocalText("Spojení s hostitelem bylo přerušeno.", "The connection to the host was lost.");
             default:
                 return GameText.ConnectionFailedOrLost.Get(matchOptions.en);
         }
@@ -145,7 +159,18 @@ public partial class LunarArena
         }
         else
         {
-            Text(70, 285, 982, 100, FailureText(), 26, paper);
+            Text(70, 235, 982, 100, FailureText(), 26, paper);
+            if (failedEndpoint != null)
+            {
+                Text(70, 356, 982, 44, LocalText("Hostitel", "Host") + "   " + failedEndpoint, 22, cyan);
+                Text(70, 412, 982, 44, failedAfterConnect
+                    ? LocalText("TCP spojení navázáno", "TCP connection established")
+                    : LocalText("TCP spojení nenavázáno", "TCP connection not established"), 20, gold);
+                if (failedLocal != null)
+                    Text(70, 466, 982, 44, LocalText("Místní IP", "Local IP") + "   " + failedLocal, 19, dim);
+            }
+            else if (failure == "listen" || failure == "discovery")
+                Text(70, 356, 982, 44, failure == "listen" ? "TCP   " + preferences.port : "UDP   " + LanWire.Discovery, 22, cyan);
             if (widgets.Button(249, 640, 624, 60, GameText.BackToLan.Get(matchOptions.en)))
                 Open(Page.LAN);
         }
@@ -178,10 +203,21 @@ public partial class LunarArena
         }
         string hint = page switch
         {
-            Page.Browse => LocalText("Vyber místnost s dostatkem volných míst. Pokud ji nevidíš, ověř, že jste ve stejné síti, nebo zkus přímé připojení.",
-                                     "Choose a room with enough free seats. If it is missing, check that you share the same network or try a direct connection."),
+            Page.Browse => LocalText("Chybí místnost? Zkus přímé připojení. Ověř stejnou síť a verzi hry. Pro hledání musí firewall na tomto PC povolit hře příchozí UDP 39771.",
+                                     "Room missing? Try a direct connection. Check the network and game version. Discovery needs inbound UDP 39771 for the game on this PC."),
             Page.Join => LocalText("Adresu a port jsme převzali ze seznamu. Zvol počet hráčů u této klávesnice a případně doplň heslo od hostitele.",
                                    "The room supplied its address and port. Select the number of local players and enter the password if required."),
+            Page.Lost when failure == "discovery" => LocalText("Zkus přímé připojení. Zkontroluj dostupnost UDP 39771 na tomto PC.",
+                "Try direct IP. Check whether UDP 39771 is available on this PC."),
+            Page.Lost when failure == "listen" => LocalText("Ověř síťový adaptér a zkus jiný volný TCP port. Sděl ho spoluhráčům.",
+                "Check your network adapter and try another available TCP port. Share it with the other players."),
+            Page.Lost when failure == "refused" => LocalText("Ověř IP a TCP port v místnosti hostitele. Hostitel musí mít otevřenou místnost.",
+                "Check the IP and TCP port in the host's lobby. The host must keep the room open."),
+            Page.Lost when failure == "version" || failure == "handshake" || failure == "lost" =>
+                LocalText("Ověř stejnou verzi hry na obou PC a zkontroluj, zda je místnost stále otevřená.",
+                    "Check that both PCs run the same game version and the room is still open."),
+            Page.Lost when failedEndpoint != null && !failedAfterConnect => LocalText("Ověř síť, IP a port. Spojení může blokovat firewall. Na PC hostitele ověř příchozí TCP pro hru na uvedeném portu.",
+                "Check the network, IP and port. A firewall may be blocking the connection. Check inbound TCP for the game on the host PC at the port shown."),
             Page.Lost => LocalText("Ověř u hostitele, že místnost stále existuje a má volná místa. Zkontroluj také adresu, port a případné heslo.",
                                    "Check with the host that the room is open and has space. Verify the address, port and password."),
             _ => LocalText("Zadej místní IP adresu a TCP port hostitele. Hostitel je najde v Nastavení na kartě Síť. Heslo vyplň jen u zamčené místnosti.",

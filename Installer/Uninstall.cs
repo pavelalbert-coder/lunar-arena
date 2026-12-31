@@ -71,7 +71,7 @@ internal sealed class UninstallDialog : Form
             Text = "Delete all profiles, history, save backups, settings and player logs for this Windows account. " +
                 "This also affects other installations and portable copies." });
         status = new Label { Left = 26, Top = 262, Width = 544, Height = 66, UseMnemonic = false,
-            Text = "Close all game windows first. Both options remove matching shortcuts and leave modified or unrelated files in place." };
+            Text = "Close the game first. Both options remove matching shortcuts and Setup LAN rules (admin approval may be needed). Modified and unrelated files are kept." };
         cancel = new Button { Left = 262, Top = 334, Width = 126, Height = 36, Text = "Cancel", BackColor = panel };
         remove = new Button { Left = 400, Top = 334, Width = 170, Height = 36, Text = "Uninstall", BackColor = panel };
         Controls.AddRange(new Control[] { keep, erase, status, cancel, remove });
@@ -100,7 +100,9 @@ internal sealed class UninstallDialog : Form
             var result = await Task.Run(delegate
             {
                 string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                return Removal.Run(plan, desktop, purge, profile);
+                string summary = Removal.Run(plan, desktop, purge, profile);
+                if (!LanFirewall.Remove(plan)) summary += " Check remaining Setup rules in Windows Firewall.";
+                return summary;
             });
             Removed = true;
             remove.Visible = false;

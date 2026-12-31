@@ -102,7 +102,7 @@ public sealed class LunarPrivacy
         var md = pe.GetMetadataReader();
         var dir = pe.PEHeaders.CorHeader.ResourcesDirectory;
         var block = pe.GetSectionData(dir.RelativeVirtualAddress).GetReader(0,dir.Size);
-        var required = new HashSet<string> { "game","art","catalog","terms","notes","inventory","Uninstall.exe" };
+        var required = new HashSet<string> { "game","art","catalog","terms","notes","inventory","Uninstall.exe","lanRules" };
         foreach (var handle in md.ManifestResources)
         {
             var item = md.GetManifestResource(handle);

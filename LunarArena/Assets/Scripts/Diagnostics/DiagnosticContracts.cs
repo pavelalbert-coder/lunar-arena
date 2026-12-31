@@ -62,6 +62,7 @@ namespace Lunar.Diagnostics
         void EditSeat(int slot);
         bool ModeAvailable(bool network, int i);
         void Open(Page target);
+        void ShowConnectionTimeout();
         void SaveDraft();
         void SelectProfile(int id);
         void UpdateMapPhoto();

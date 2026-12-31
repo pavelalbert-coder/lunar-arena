@@ -154,6 +154,7 @@ namespace Lunar.Transport
             public float last, ping, created;
             public int id = -1;
             public bool loaded, closing, dead;
+            public bool VersionMismatch { get; private set; }
             public byte[] challenge;
             public int inputBits;
             public Link(Socket s, float now)
@@ -264,7 +265,10 @@ namespace Lunar.Transport
                             using (var r = new BinaryReader(new MemoryStream(input, pos + 4, size - 4, false)))
                             {
                                 if (r.ReadInt32() != Version)
+                                {
+                                    VersionMismatch = true;
                                     throw new InvalidDataException();
+                                }
                                 Msg kind = (Msg)r.ReadByte();
                                 if (kind != Msg.Ping)
                                     receive(this, kind, r);

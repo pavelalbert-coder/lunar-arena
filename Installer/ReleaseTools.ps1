@@ -89,7 +89,7 @@ function New-LunarUninstaller([string]$Work, [string]$Version, [string]$Payload)
         "/out:$target","/win32icon:$PSScriptRoot\Bastion.ico","/win32manifest:$Work\setup.manifest",
         '/r:System.IO.Compression.dll','/r:System.Drawing.dll','/r:System.Windows.Forms.dll',
         "/resource:$Work\Builds.txt,catalog","/resource:$inventory,inventory",
-        "$Work\Release.cs","$PSScriptRoot\Package.cs","$PSScriptRoot\Uninstall.cs")
+        "$Work\Release.cs","$PSScriptRoot\Package.cs","$PSScriptRoot\LanFirewall.cs","/resource:$PSScriptRoot\LanRules.ps1,lanRules","$PSScriptRoot\Uninstall.cs")
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @arguments | Out-Host
     if ($LASTEXITCODE) { throw 'Uninstaller compilation failed' }
     Assert-LunarMetadata $target $Version 'Lunar Arena Uninstaller'

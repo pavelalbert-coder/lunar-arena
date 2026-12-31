@@ -1,4 +1,4 @@
-# Lunar Arena 1.1.0
+# Lunar Arena 1.1.1
 
 **Windows x64** · Up to 8 tanks · Local & LAN · English & Czech
 
@@ -10,6 +10,8 @@ Lunar Arena is a Windows tank game for up to eight tanks. Play a local duel, tea
 
 *Six arenas in 13 seconds. Development footage from the 1.1.0 update.*
 
+**New in 1.1.1** · See [where a connection failed](Docs/Media/LunarArena-Timeout.png) and [troubleshoot a missing room](Docs/PLAYING.md#connection-problems). Windows Setup can now [allow LAN access on a trusted subnet](Docs/PLAYING.md#optional-lan-access-during-installation). This is optional.
+
 ## Play
 
 Choose the installer or portable ZIP under **Assets**. [Verify the download](#verify-a-windows-download) before running or extracting it.
@@ -18,17 +20,17 @@ Run the Windows x64 installer or extract the entire portable ZIP and open **Luna
 
 Create a profile on first launch. New installations start in English. Switch to Czech under **Settings → Language**. In the lobby, select your local profile to edit it. Back or Esc returns to the same room. LAN players on the same PC confirm readiness together.
 
-Update every computer in a LAN match together. Versions 1.0.0 and 1.1.0 use different LAN protocols. Close all game windows before installing or repairing the game.
+Update every computer in a LAN match together. The 1.1 series uses a different LAN protocol from 1.0.0. Close all game windows before installing or repairing the game.
 
 ## Verify a Windows download
 
-The 1.1.0 downloads are unsigned. Windows may show **Unknown publisher** or a SmartScreen warning. Keep Windows security protections enabled. Compare the output below with the matching SHA-256 value on the release page and in the accompanying `.sha256` file.
+The 1.1.1 downloads are unsigned. Windows may show **Unknown publisher** or a SmartScreen warning. Keep Windows security protections enabled. Compare the output below with the matching SHA-256 value on the release page and in the accompanying `.sha256` file.
 
 Open PowerShell in the download folder and run the line for your file. These commands only read the downloaded file.
 
 ~~~powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.1.0-Setup.exe | Select-Object -ExpandProperty Hash
-Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.1.0-Windows-x64.zip | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.1.1-Setup.exe | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.1.1-Windows-x64.zip | Select-Object -ExpandProperty Hash
 ~~~
 
 <details>

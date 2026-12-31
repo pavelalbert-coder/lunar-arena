@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Net;
+using System.Net.Sockets;
 using System.Linq;
 using static Lunar.Transport.LanWire;
 using System.Collections.Generic;
@@ -71,8 +72,46 @@ class LanTests
             ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork), "only LAN IPv4 addresses");
     }
 
+    private static void CheckDiagnostics()
+    {
+        Check(LanSession.ConnectionError(new SocketException((int)SocketError.ConnectionRefused)) == "refused", "refused port");
+        Check(LanSession.ConnectionError(new SocketException((int)SocketError.NetworkUnreachable)) == "unreachable", "missing route");
+        Check(LanSession.ConnectionError(new SocketException((int)SocketError.AccessDenied)) == "denied", "access denied");
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            foreach (string expected in new[] { "timeout", "handshake", "version" })
+            using (var session = new LanSession())
+            {
+                session.Connect(IPAddress.Loopback, port, 0);
+                using (var peer = listener.AcceptTcpClient())
+                {
+                    if (expected == "version")
+                    {
+                        byte[] packet = Packet(Msg.Ping, w => { });
+                        packet[4] ^= 1;
+                        peer.GetStream().Write(packet, 0, packet.Length);
+                    }
+                    for (int i = 0; expected != "timeout" && !session.closed && i < 500; i++)
+                    {
+                        session.Tick(1);
+                        if (session.TcpConnected && expected == "handshake") break;
+                        Thread.Sleep(1);
+                    }
+                    session.Tick(10);
+                    Check(session.closed && session.error == expected && session.TcpConnected == (expected != "timeout"),
+                        "connection stage " + expected);
+                }
+            }
+        }
+        finally { listener.Stop(); }
+    }
+
     private static void Main()
     {
+        CheckDiagnostics();
         CheckInitialState();
         var map = new Field();
         map.Add(7, 4, Field.Kind.Concrete);
@@ -105,7 +144,7 @@ class LanTests
         var remote = new Duel(models, 1, other, specs, 90);
         var cues = new List<LanFrame.Cue>();
         game.effect = (code, x, z, id) => cues.Add(new LanFrame.Cue{code = code, x = x, z = z, id = id});
-        using (var a = new Radar(true, IPAddress.Any))
+        using (var a = new Radar(true, IPAddress.Loopback))
             using (var b = new Radar(false, IPAddress.Loopback))
             {
                 b.Advertise(new Listing{name = "Moon Ω", count = 2, cap = 8, port = 7777, locked = true}, IPAddress.Loopback);
@@ -125,6 +164,7 @@ class LanTests
         host.Listen(IPAddress.Loopback, 0, new LanRoom{cap = 4, name = "Tycho", late = true}, false, now);
         var bad = Client("wrong", "Guest");
         Until(() => bad.closed && bad.error == "password", "reject invalid password");
+        Check(bad.TcpConnected && IPAddress.IsLoopback(bad.LocalAddress), "password rejection after TCP connect");
         guest = Client("orbit", "Pilot");
         Until(() => guest.room != null, "connect one remote to two locals");
         Check(guest.room.people.Count == 3 && guest.room.Index(guest.id, 0) >= 0 && guest.room.people.Select(x => x.name).Distinct().Count() == 3, "unique seats");

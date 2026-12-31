@@ -1,5 +1,13 @@
 # Lunar Arena
 
+## 1.1.1
+
+- See whether a LAN connection reached the host, which address and port were used and what to check next. The game now distinguishes timeouts, refused connections, network errors and incompatible protocols.
+- Find guidance for missing rooms and possible firewall blocks in English and Czech.
+- Optionally allow local play over TCP 7777 and UDP 39771 during Windows installation. Select a trusted adapter and approve the Windows prompt. Existing blocks and manual rules are preserved.
+- Both uninstall options clean up matching firewall rules created by Setup, subject to administrator approval.
+- Automated screenshots no longer search the LAN. Local discovery tests use loopback and diagnostic runs reuse stable executable paths.
+
 ## 1.1.0
 
 - Follow shots in flight with player-colored plasma, short trails and soft shadows. Spot the redesigned health, ammo and jet supplies alongside bombs.

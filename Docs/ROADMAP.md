@@ -1,5 +1,9 @@
 # Lunar Arena roadmap
 
+## 1.1.1
+
+LAN diagnostics distinguish connection failures from room and protocol errors. Windows Setup offers optional local firewall rules. See the [LAN guide](PLAYING.md#lan-play).
+
 ## 1.1.0
 
 This update improves projectile visibility, supply icons, round controls and Windows removal options. See the [change list](../CHANGELOG.md).

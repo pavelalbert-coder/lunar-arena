@@ -159,6 +159,15 @@ namespace Lunar.Diagnostics
                 yield return new WaitForSecondsRealtime(.35f);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-" + screen + ".png"));
                 yield return new WaitForSecondsRealtime(.25f);
+                if (screen == Page.IP)
+                {
+                    menuHost.ShowConnectionTimeout();
+                    yield return new WaitForSecondsRealtime(.35f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Timeout.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
+                    menuHost.Back();
+                    if (menuHost.Page != Page.LAN) throw new System.InvalidOperationException("LAN error navigation failed.");
+                }
                 if (screen == Page.Game)
                 {
                     menuHost.SettingFocus = 2;

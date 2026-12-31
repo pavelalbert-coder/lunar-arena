@@ -3,6 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -10,6 +13,8 @@ internal sealed class Setup : Form
 {
     private readonly TextBox path = new TextBox();
     private readonly CheckBox desktop = new CheckBox();
+    private readonly CheckBox lan = new CheckBox();
+    private readonly ComboBox networks = new ComboBox();
     private readonly ProgressBar bar = new ProgressBar();
     private readonly Label title, message;
     private readonly Button browse, primary, close, remove;
@@ -58,7 +63,7 @@ internal sealed class Setup : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(typeof(Setup).Assembly.Location);
-        ClientSize = new Size(640, 464);
+        ClientSize = new Size(640, 548);
         BackColor = Color.FromArgb(6, 16, 29);
         ForeColor = Color.White;
         Font = new Font("Segoe UI", 10);
@@ -100,19 +105,49 @@ internal sealed class Setup : Form
         desktop.SetBounds(28, 288, 398, 28);
         desktop.Text = "Create a desktop shortcut";
         Controls.Add(desktop);
+        lan.SetBounds(28, 322, 585, 28);
+        lan.Text = "Allow LAN on a trusted subnet (TCP 7777, UDP 39771, admin required)";
+        networks.SetBounds(29, 355, 581, 30);
+        networks.DropDownStyle = ComboBoxStyle.DropDownList;
+        networks.Visible = false;
+        lan.CheckedChanged += delegate
+        {
+            networks.Visible = lan.Checked;
+            if (!lan.Checked) return;
+            networks.Items.Clear();
+            networks.Items.Add("Select a trusted adapter (also applies if Windows labels it Public)");
+            networks.SelectedIndex = 0;
+            try
+            {
+                foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (adapter.OperationalStatus != OperationalStatus.Up) continue;
+                    foreach (var entry in adapter.GetIPProperties().UnicastAddresses)
+                    {
+                        if (entry.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        var ip = entry.Address.GetAddressBytes();
+                        if (ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] == 192 && ip[1] == 168))
+                            networks.Items.Add(new NetworkChoice { Address = entry.Address, Name = adapter.Name });
+                    }
+                }
+            }
+            catch (NetworkInformationException) { }
+            if (networks.Items.Count == 1) networks.Items[0] = "No private IPv4 address found. Uncheck LAN to continue.";
+        };
+        Controls.AddRange(new Control[] { lan, networks });
         remove = ActionButton("Uninstall", 443, 282, 167, panel);
         remove.Click += Uninstall;
         bar.SetBounds(29, 294, 581, 14);
         bar.Visible = false;
         Controls.Add(bar);
         message = Caption("Setup will create a folder. Space required: " +
-            ((Release.Size + 1048575) / 1048576 + 10) + " MB.", 331, 54, 10, Color.FromArgb(184, 203, 222), false);
-        var news = ActionButton("What's new in " + Release.Version, 28, 399, 232, panel);
+            ((Release.Size + 1048575) / 1048576 + 10) + " MB.", 402, 72, 10, Color.FromArgb(184, 203, 222), false);
+        var news = ActionButton("What's new in " + Release.Version, 28, 483, 232, panel);
         news.ForeColor = blue;
         news.Click += ShowNotes;
-        close = ActionButton("Cancel", 311, 399, 118, panel);
+        close = ActionButton("Cancel", 311, 483, 118, panel);
         close.Click += delegate { Close(); };
-        primary = ActionButton("Install", 443, 399, 167, gold);
+        primary = ActionButton("Install", 443, 483, 167, gold);
         primary.Click += InstallOrPlay;
         AcceptButton = primary;
         CancelButton = close;
@@ -178,6 +213,12 @@ internal sealed class Setup : Form
     }
 
     private Plan selected;
+    private sealed class NetworkChoice
+    {
+        internal IPAddress Address;
+        internal string Name;
+        public override string ToString() { return Address + "  -  " + Name; }
+    }
 
     private void RefreshPlan()
     {
@@ -185,6 +226,8 @@ internal sealed class Setup : Form
         try
         {
             selected = Package.Inspect(path.Text);
+            lan.Enabled = selected.Root != selected.Game && !selected.IsOlder;
+            if (!lan.Enabled) lan.Checked = false;
             remove.Visible = selected.CanRemove;
             primary.Text = selected.Action;
             primary.Enabled = !selected.IsOlder;
@@ -231,18 +274,25 @@ internal sealed class Setup : Form
                 Close();
                 return;
             }
+            var network = lan.Checked ? networks.SelectedItem as NetworkChoice : null;
+            if (lan.Checked && network == null)
+            {
+                message.Text = "Select a trusted network or clear the LAN option to continue.";
+                return;
+            }
             if (!ShowDocument(true)) return;
             var plan = selected;
             busy = true;
             path.Text = plan.Root;
             path.ReadOnly = true;
             primary.Enabled = close.Enabled = browse.Enabled = desktop.Visible = remove.Visible = false;
+            lan.Visible = networks.Visible = false;
             bar.Visible = true;
             bar.Value = 0;
             title.Text = "Preparing the game…";
             message.Text = "Checking the installer…";
             IProgress<int> progress = new Progress<int>(delegate(int n) {
-                if (!busy) return;
+                if (!busy || installed) return;
                 bar.Value = n;
                 message.Text = "Copying game files    " + n + " %";
             });
@@ -264,6 +314,13 @@ internal sealed class Setup : Form
             {
                 message.Text = "Could not create a shortcut. Run " + Path.Combine(plan.Game, "LunarArena.exe");
             }
+            if (network != null)
+            {
+                string previous = message.Text;
+                message.Text = "Waiting for Windows Firewall permission…";
+                string result = await Task.Run(delegate { return LanFirewall.Add(plan, network.Address); });
+                message.Text = previous + "\n" + result;
+            }
         }
         catch (Exception ex)
         {
@@ -277,6 +334,8 @@ internal sealed class Setup : Form
             path.ReadOnly = installed;
             bar.Visible = false;
             desktop.Visible = !installed;
+            lan.Visible = !installed;
+            networks.Visible = !installed && lan.Checked;
             remove.Visible = !installed && selected != null && selected.CanRemove;
         }
     }
