@@ -109,8 +109,136 @@ class LanTests
         finally { listener.Stop(); }
     }
 
+    private static void CheckBufferedInput()
+    {
+        var controls = new DriveInput();
+        int idle = LanRoom.Idle;
+        int fire = LanRoom.Input(0, 0, true);
+        int both = fire | (fire << 5);
+        var game = new Duel(0, 1, new Field(), new[]{Spec.Default(0), Spec.Default(1)}, 90);
+        controls.Receive(both, 0);
+        controls.Receive(both, .01f);
+        controls.Receive(idle, .02f);
+        for (int slot = 0; slot < 2; slot++)
+        {
+            for (int step = 0; step < 3; step++)
+                LanRoom.Drive(game, slot, controls.Next(slot), slot, .01f);
+            Check(game.tanks[slot].fired == 1, "one buffered tap on slot " + slot);
+        }
+
+        game = new Duel(0, 1, new Field(), new[]{Spec.Default(0), Spec.Default(1)}, 90);
+        int moving = LanRoom.Input(1, -1, true) | (fire << 5);
+        controls.Receive(moving, 1);
+        LanRoom.Drive(game, 0, controls.Next(0), 0, .01f);
+        Check(game.tanks[0].loading && game.tanks[0].v > 0, "remote charge and drive");
+        controls.Expire(1.6f);
+        int stale = controls.Next(0);
+        LanRoom.Drive(game, 0, stale, 0, .01f);
+        Check((stale & 1023) == idle && !game.tanks[0].loading && game.tanks[0].charge == 0 &&
+            game.tanks[0].fired == 0, "stale input stops motion without releasing a shot");
+        controls.Receive(moving, 2);
+        LanRoom.Drive(game, 0, controls.Next(0), 0, .01f);
+        Check(!game.tanks[0].loading && game.tanks[0].fired == 0, "held fire after recovery does not rearm");
+        controls.Receive(idle, 2.01f);
+        controls.Receive(both, 2.02f);
+        LanRoom.Drive(game, 0, controls.Next(0), 0, .01f);
+        Check(game.tanks[0].loading, "fresh press after recovery");
+        controls.Reset();
+        Check(controls.Next(0) == idle && controls.Next(1) == idle, "new round clears all inputs");
+
+        var local = new Duel(0, 1, new Field(), new[]{Spec.Default(0), Spec.Default(1)}, 90);
+        var remote = new Duel(0, 1, new Field(), new[]{Spec.Default(0), Spec.Default(1)}, 90);
+        for (int step = 0; step < 80; step++)
+        {
+            float time = step * .01f;
+            controls.Expire(time);
+            if (step % 10 == 0) controls.Receive(step < 70 ? both : idle, time);
+            for (int slot = 0; slot < 2; slot++)
+            {
+                local.Drive(slot, 0, 0, step < 70, .01f);
+                LanRoom.Drive(remote, slot, controls.Next(slot), slot, .01f);
+            }
+        }
+        Check(remote.shots.Count == 2 && remote.shots.Select(s => s.total).SequenceEqual(local.shots.Select(s => s.total)),
+            "held fire with periodic refresh matches local range on both seats");
+    }
+
+    private static void CheckLoadingDeadline(int delay, bool disconnect = false)
+    {
+        using (var h = new LanSession { names = new[]{"Host"}, password = "" })
+        using (var g = new LanSession { names = new[]{"Guest"}, password = "" })
+        {
+            h.Listen(IPAddress.Loopback, 0, new LanRoom { name = "Timing", cap = 2 }, false, 0);
+            g.Connect(IPAddress.Loopback, h.port, 0);
+            bool ready = false;
+            for (int i = 0; i < 1000 && !g.loading; i++)
+            {
+                if (!ready && g.room != null) { g.Ready(true); ready = true; }
+                if (!h.loading && h.room.CanStart) h.Load(Packet(Msg.Load), 0);
+                h.Tick(0);
+                g.Tick(0);
+                Thread.Sleep(1);
+            }
+            Check(g.loading && h.loading, "awaiting load acknowledgement");
+            if (disconnect)
+            {
+                g.Dispose();
+                for (int i = 0; i < 500 && h.playing; i++)
+                {
+                    h.Tick(delay);
+                    Thread.Sleep(1);
+                }
+                Check(!h.playing && !h.loading && !h.closed && h.room.people.Count == 1,
+                    "guest disconnect during load returns host to lobby before deadline");
+                return;
+            }
+            // Both game threads stall with Loaded in transit. No real-time delay is needed.
+            for (int i = 0; i < 500 && h.playing && g.loading; i++)
+            {
+                h.Tick(delay);
+                g.Tick(delay);
+                Thread.Sleep(1);
+            }
+            Check(delay <= 15 ? h.playing && !h.loading && g.playing && !g.loading && !g.closed :
+                !h.playing && h.room.people.Count == 1, "load barrier after " + delay + " seconds");
+        }
+    }
+
+    private static void CheckRoomIdentity()
+    {
+        foreach (bool coop in new[]{false,true})
+            for (int cap = 2; cap <= 8; cap++)
+            {
+                var room = new LanRoom{cap = cap, coop = coop};
+                var listing = new Listing{cap = cap, coop = coop};
+                int limit = cap - (coop ? 1 : 0);
+                for (int i = 0; i < limit; i++)
+                {
+                    if (!room.Add(i, new[]{"Pilot"})) throw new Exception("Free seat refused");
+                    listing.count = room.people.Count;
+                    if (listing.OpenSeats != limit - i - 1) throw new Exception("Wrong seat count");
+                }
+                Check(listing.PlayerCapacity == limit && !room.Add(limit, new[]{"Extra"}), "listing matches admission " + coop + "/" + cap);
+            }
+
+        var lobby = new LanRoom{cap = 5};
+        var pair = new[]{new LanRoom.Seat{name="pilot"}, new LanRoom.Seat{name="PILOT"}};
+        Check(lobby.Add(0, new[]{"Pilot"}) && lobby.Add(1, pair), "two case variants joined");
+        string first = lobby.people[lobby.Index(1,0)].name;
+        string second = lobby.people[lobby.Index(1,1)].name;
+        Check(first == "pilot 2" && second == "PILOT 3" && lobby.UpdateProfiles(1, pair) &&
+            lobby.people[lobby.Index(1,0)].name == first && lobby.people[lobby.Index(1,1)].name == second &&
+            pair[0].name == "pilot" && pair[1].name == "PILOT", "stable room aliases leave local profiles intact");
+        Check(lobby.Add(2, new[]{"ABCDEFGHIJKL","abcdefghijkl"}) &&
+            lobby.people[lobby.Index(2,1)].name.Length <= 12, "room alias fits the wire label");
+    }
+
     private static void Main()
     {
+        CheckRoomIdentity();
+        CheckBufferedInput();
+        foreach (int delay in new[]{9, 11, 15, 16}) CheckLoadingDeadline(delay);
+        CheckLoadingDeadline(1, disconnect: true);
         CheckDiagnostics();
         CheckInitialState();
         var map = new Field();
@@ -155,6 +283,15 @@ class LanTests
                 }
 
                 Check(a.found.Count == 1 && a.found[0].name == "Moon Ω" && a.found[0].locked, "UDP discovery");
+                Check(a.found[0].OpenSeats == 6, "original UDP listing without extension");
+                b.Advertise(new Listing{name = "Arena", count = 1, cap = 3, port = 7777, coop = true, playing = true, joinClosed = true}, IPAddress.Loopback);
+                for (int i = 0; i < 100 && !a.found[0].joinClosed; i++)
+                {
+                    Thread.Sleep(2);
+                    a.Scan(0);
+                }
+                Check(a.found.Count == 1 && a.found[0].joinClosed && a.found[0].PlayerCapacity == 2 &&
+                    a.found[0].OpenSeats == 0, "running closed co-op room does not accept joins");
                 a.Scan(4);
                 Check(a.found.Count == 0, "expired listing");
             }
@@ -206,14 +343,32 @@ class LanTests
         Until(() => host.skipRound == 2, "guest requests next round on host");
         int keys = LanRoom.Input(1, -1, true) | (LanRoom.Input(-1, 1, false) << 5);
         guest.Send(Packet(Msg.Drive, w => w.Write(keys)));
-        Until(() => host.Keys(guest.id) == keys, "remote input");
+        Until(() => host.DriveKeys(guest.id, 0) == keys, "remote input");
         LanRoom.Drive(game, 2, keys, 0, .01f);
         LanRoom.Drive(game, 1, keys, 1, .01f);
         Check(game.tanks[2].loading && game.tanks[2].v > 0 && game.tanks[1].v < 0, "independent keyboards");
+        guest.SendNow(Packet(Msg.Drive, w => w.Write(LanRoom.Idle)));
+        now += .6f;
+        Step();
+        LanRoom.Drive(game, 2, host.DriveKeys(guest.id, 0), 0, .01f);
+        Check(!game.tanks[2].loading && game.tanks[2].fired == 0, "late release after host stall cancels charge");
+
+        host.Pause(true);
+        guest.Send(Packet(Msg.Drive, w => w.Write(keys)));
+        guest.Send(Packet(Msg.Drive, w => w.Write(LanRoom.Idle)));
+        guest.Send(Packet(Msg.SkipRound, w => w.Write(3)));
+        Until(() => host.skipRound == 3, "tap received while paused");
+        host.Pause(false);
+        for (int step = 0; step < 3; step++)
+            LanRoom.Drive(game, 2, host.DriveKeys(guest.id, 0), 0, .01f);
+        Check(!game.tanks[2].loading && game.tanks[2].fired == 0, "no buffered shot after host resumes");
+
         var withdrawn = Client("orbit", "Withdrawn");
         Until(() => withdrawn.queued && host.Waiting == 1, "late guest queued");
+        Check(host.Advertisement().OpenSeats == 0 && host.Advertisement().count == 4, "queued seats are reserved");
         withdrawn.Dispose();
         Until(() => host.Waiting == 0, "queued guest disconnect frees the slot");
+        Check(host.Advertisement().OpenSeats == 1, "discovery frees the queued seat");
         Check(host.playing && host.room.people.Count == 3, "queued disconnect preserves active round");
         var late = Client("orbit", "Karel");
         Until(() => late.queued, "late join waits");

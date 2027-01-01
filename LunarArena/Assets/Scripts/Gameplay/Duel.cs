@@ -123,6 +123,13 @@ namespace Lunar.Simulation
         private static float Sq(float x) => x * x;
         private static float Dist(float x, float z, Tank t) => Sq(x - t.x) + Sq(z - t.z);
 
+        // Instantaneous motion on the current surface. Boost affects travel but not hull rotation.
+        internal float DriveScale(Tank t, out float turnScale)
+        {
+            turnScale = (field.Mud(t.x, t.z) ? t.spec.mud : 1) * (t.limp > 0 ? .6f : 1);
+            return t.boost > 0 ? turnScale * 1.3f : turnScale;
+        }
+
         public void Drive(int i, int move, int turn, bool fire, float dt)
         {
             if (gate != null && gate.user == i)
@@ -135,15 +142,13 @@ namespace Lunar.Simulation
             t.hit = Max(0, t.hit - dt);
             t.kick = Max(0, t.kick - dt);
             t.limp = Max(0, t.limp - dt);
-            float road = (field.Mud(t.x, t.z) ? c.mud : 1) * (t.limp > 0 ? .6f : 1);
-            t.angle += turn * dt * c.turn * .017453293f * (Abs(t.v) > .2f ? c.movingTurn : 1) * road;
+            float road = DriveScale(t, out float turnScale);
+            t.angle += turn * dt * c.turn * .017453293f * (Abs(t.v) > .2f ? c.movingTurn : 1) * turnScale;
             float goal = move * (move > 0 ? c.forward : c.reverse);
             float dv = dt * (move != 0 ? c.acceleration : c.braking) / c.mass;
             t.v += Max(-dv, Min(dv, goal - t.v));
             t.vx += (t.DX * t.v - t.vx) * Min(1, c.grip * dt);
             t.vz += (t.DZ * t.v - t.vz) * Min(1, c.grip * dt);
-            if (t.boost > 0)
-                road *= 1.3f;
             float x = t.x + t.vx * road * dt, z = t.z + t.vz * road * dt, r = .86f * c.size;
             if (Room(t, x, t.z, r))
                 t.x = x;
@@ -207,7 +212,7 @@ namespace Lunar.Simulation
                     continue;
                 Spec c = t.spec;
                 float d = (float)Sqrt(Dist(s.x, s.z, t));
-                if (d >= gun.blast)
+                if (d >= gun.blast || Shield(s.x, s.z, t.x, t.z))
                     continue;
                 float dot = d < .16f ? -(s.dx * t.DX + s.dz * t.DZ) : ((s.x - t.x) * t.DX + (s.z - t.z) * t.DZ) / d;
                 float plate = dot > .65f ? c.front : dot < -.65f ? c.rear : c.side;
@@ -232,6 +237,69 @@ namespace Lunar.Simulation
             }
         }
 
+        // Trace without side effects. An earlier explosion can remove a wall before a later shot reaches it.
+        private readonly Shell trace = new Shell();
+
+        private float ImpactTime(Shell s, float dt, out float step)
+        {
+            float speed = tanks[s.owner].spec.shellSpeed;
+            step = Min(s.left, speed * dt);
+            trace.x = s.x;
+            trace.z = s.z;
+            trace.dx = s.dx;
+            trace.dz = s.dz;
+            trace.bounced = false;
+            bool hit = field.Travel(trace, step, null, out float distance);
+            return hit || step >= s.left ? Min(dt, distance / speed) : float.PositiveInfinity;
+        }
+
+        private void AdvanceShots(float dt)
+        {
+            int last = shots.Count - 1;
+            while (last >= 0)
+            {
+                Shell s = shots[last];
+                float first = ImpactTime(s, dt, out float step);
+                if (float.IsPositiveInfinity(first))
+                {
+                    // A clear path stays clear until AdvanceImpacts moves the obstacles.
+                    s.left -= step;
+                    if (trace.bounced)
+                        field.Travel(s, step, effect);
+                    else
+                    {
+                        s.x = trace.x;
+                        s.z = trace.z;
+                    }
+                    last--;
+                    continue;
+                }
+
+                // Only compare times when an impact is imminent. Break exact ties by player slot.
+                int next = last;
+                for (int i = last - 1; i >= 0; i--)
+                {
+                    float time = ImpactTime(shots[i], dt, out float candidateStep);
+                    if (time < first || time == first && shots[i].owner < s.owner)
+                    {
+                        next = i;
+                        first = time;
+                        step = candidateStep;
+                        s = shots[i];
+                    }
+                }
+
+                // A mine triggered by an earlier hit can destroy a wall or claim a chain.
+                // Keep the normal fuse countdown in MineStep, once per tick.
+                if (events != null && field.mines && DetonateDue(first)) continue;
+                field.Travel(s, step, effect);
+                s.left -= step;
+                shots.RemoveAt(next);
+                last--;
+                Blast(s);
+            }
+        }
+
         public void Tick(float dt)
         {
             for (int k = holes.Count - 1; k >= 0; k--)
@@ -246,30 +314,21 @@ namespace Lunar.Simulation
                 }
             }
 
-            for (int k = shots.Count - 1; k >= 0; k--)
-            {
-                Shell s = shots[k];
-                float step = Min(s.left, tanks[s.owner].spec.shellSpeed * dt);
-                s.left -= step;
-                if (field.Travel(s, step, effect) || s.left <= 0)
-                {
-                    shots.RemoveAt(k);
-                    Blast(s);
-                }
-            }
-
+            AdvanceShots(dt);
             EventsStep(dt);
             if (field.dynamicPhysics && moving) AdvanceImpacts(dt);
+            TickBonuses(dt);
             int a = Alive(0), b = Alive(1);
             if (a == 0 || b == 0)
             {
-                bool pending = bomb != null || shots.Count != 0 || (field.dynamicPhysics && moving);
+                bool pending = bomb != null || shots.Count != 0 || gate?.user >= 0 || (field.dynamicPhysics && moving);
                 foreach (var m in mines)
                     pending |= m.fuse >= 0;
                 if (!pending)
                     winner = a == b ? 2 : a > 0 ? 0 : 1;
             }
-            else if (field.drops)
+            // Existing deliveries can still help a survivor, but never delay the result.
+            if (field.drops && winner < 0 && (supply != null || (a > 0 && b > 0)))
                 Supplies(dt);
         }
     }

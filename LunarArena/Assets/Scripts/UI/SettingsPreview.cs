@@ -19,6 +19,7 @@ public partial class LunarArena
     private int lastAdapter = -1;
     private float nextScan;
     private string interfaceName, localIp;
+    private bool multipleAddresses;
 
     private void HighlightSetting(int index, float y, int count, float height = 44)
     {
@@ -66,9 +67,6 @@ public partial class LunarArena
             case Page.Audio:
                 AudioSample();
                 break;
-            case Page.Keys:
-                KeyboardSample();
-                break;
             case Page.Game:
                 PreviewHeader(LocalText("UKAZATELE TANKU", "TANK INDICATORS"), "BASTION");
                 GUI.DrawTexture(area, orbitalBay, ScaleMode.ScaleAndCrop);
@@ -108,23 +106,86 @@ public partial class LunarArena
                 }
                 break;
             case Page.Defaults:
-                PreviewHeader(LocalText("PŘEHLED OBNOVY","RESET SUMMARY"), LocalText("VÝCHOZÍ HODNOTY","DEFAULT VALUES"));
-                PreviewLine(0, LocalText("Grafika","Graphics"), "1920 × 1080   /   60 FPS");
-                PreviewLine(1, LocalText("Zvuk","Audio"), LocalText(AudioProfiles.NamesCs[0],AudioProfiles.NamesEn[0]));
-                PreviewLine(2, LocalText("Ovládání","Controls"), LocalText("WASD   /   Šipky","WASD   /   Arrows"));
-                PreviewLine(3, LocalText("Síť","Network"), GameText.Automatic.Get(matchOptions.en));
-                PreviewLine(4, GameText.Language.Get(matchOptions.en), GameText.DefaultLanguageName);
-                SetCaption(LocalText("Co zůstane zachované","What you keep"), "");
+                ResetPreview();
                 break;
             default: return;
         }
         Frame(998,269,522,294,slate);
         RectFill(998,586,522,1,slate);
         Left(998,600,310,settingTitle,23);
-        Text(1280,600,240,44,settingValue,16,gold,true,TextAnchor.MiddleRight);
+        FitText(1280,600,240,44,settingValue,16,gold,true,TextAnchor.MiddleRight);
         HelpParagraph(new Rect(996,646,528,108), SettingsHint());
-        if (page == Page.Keys)
-            HelpParagraph(new Rect(996,710,528,54), GameText.HoldSeveralControlsTogetherDetectedKeysLightUp.Get(matchOptions.en), true);
+    }
+
+    private (string label, string value)[] resetRows;
+    private bool resetEnglish;
+    private DisplaySelection firstDisplay, resetDisplay;
+
+    private void PrepareResetPreview()
+    {
+        // Only rebuild the localized summary when its language changes.
+        bool en = matchOptions.en;
+        if (resetRows != null && resetEnglish == en) return;
+        resetEnglish = en;
+        var defaults = new Preferences();
+        var options = new MatchOptions();
+        firstDisplay = new DisplaySelection(Preferences.FirstWindowsLaunch());
+        resetDisplay = new DisplaySelection(defaults);
+
+        string Controls(int player)
+        {
+            var keys = options.keys;
+            int i = TankInput.Offset(player);
+            string directions = keys[i] == KeyCode.UpArrow && keys[i+1] == KeyCode.DownArrow &&
+                keys[i+2] == KeyCode.LeftArrow && keys[i+3] == KeyCode.RightArrow
+                ? LocalText("šipky", "arrows")
+                : KeyLabel(keys[i]) + KeyLabel(keys[i+2]) + KeyLabel(keys[i+1]) + KeyLabel(keys[i+3]);
+            return directions + " + " + KeyLabel(keys[i+4]);
+        }
+
+        int fps = ApplicationLimit(defaults.fps);
+        var indicators = new System.Collections.Generic.List<string>(3);
+        if (!options.hideTankNames) indicators.Add(GameText.TankPlayerName.Get(en));
+        if (options.health) indicators.Add(GameText.TankHealth.Get(en));
+        if (options.bars) indicators.Add(GameText.GunStatus.Get(en));
+        resetRows = new[]
+        {
+            (LocalText("Grafika", "Graphics"), GameText.LowMediumHighUltra.Get(en)[defaults.quality] +
+                LocalText(" kvalita  /  ", " quality  /  ") + (fps > 0 ? fps + " FPS" : GameText.Unlimited.Get(en))),
+            (LocalText("Zvuk", "Audio"), (en ? AudioProfiles.NamesEn : AudioProfiles.NamesCs)[defaults.audioProfile] +
+                (defaults.stereo ? "  /  stereo" : "  /  mono")),
+            (LocalText("Ovládání", "Controls"), Controls(0) + "  /  " + Controls(1)),
+            (LocalText("Ukazatele", "Indicators"), string.Join(", ", indicators)),
+            (LocalText("Síť", "Network"), defaults.room + "  /  TCP " + defaults.port + "  /  " +
+                (defaults.visible ? LocalText("viditelná", "visible") : LocalText("skrytá", "hidden"))),
+            (GameText.Language.Get(en), options.en ? LocalText("Angličtina", "English") : LocalText("Čeština", "Czech"))
+        };
+    }
+
+    private void ResetPreview()
+    {
+        PrepareResetPreview();
+        RectFill(90, 478, 825, 170, new Color(.02f,.06f,.10f));
+        Frame(90, 478, 825, 170, slate);
+        RectFill(502, 499, 1, 128, slate);
+        void Display(int x, string title, DisplaySelection selection, Color color)
+        {
+            Text(x, 494, 412, 32, title, 16, color);
+            Text(x, 530, 412, 54, selection.Width + " × " + selection.Height, 34, paper);
+            Text(x, 587, 412, 37, GameText.FullscreenWindowed.Get(matchOptions.en)[selection.Mode], 20, color);
+        }
+        Display(90, LocalText("PRVNÍ SPUŠTĚNÍ", "FIRST LAUNCH"), firstDisplay, dim);
+        Display(503, LocalText("PO OBNOVENÍ", "AFTER RESET"), resetDisplay, cyan);
+
+        PreviewHeader(LocalText("PŘEHLED OBNOVY", "RESET SUMMARY"), LocalText("VÝCHOZÍ HODNOTY", "DEFAULT VALUES"));
+        for (int i = 0; i < resetRows.Length; i++)
+        {
+            int y = 275 + i * 47;
+            Left(1016, y, 122, resetRows[i].label, 17, dim, 47);
+            FitText(1138, y, 364, 47, resetRows[i].value, 17, paper, true, TextAnchor.MiddleRight);
+            if (i < resetRows.Length - 1) RectFill(1016, y + 46, 486, 1, slate);
+        }
+        SetCaption(LocalText("Co zůstane zachované", "What you keep"), "");
     }
 
     private void HelpParagraph(Rect area, string value, bool accent = false)
@@ -159,7 +220,7 @@ public partial class LunarArena
                     RectFill(1340 + r * Cos(i*2.4f),398 + r * Sin(i*2.4f),4,3,new Color(1,.68f,.18f,1-t));
                 }
         }
-        int width = new[]{1280,1920,2560,3840}[preferences.res];
+        int width = displaySelection.Width;
         Left(1016,517,172,width + " × " + width*9/16,18);
         Text(1170,517,178,44,preferences.quality == 0 ? LocalText("Bez MSAA","MSAA off") : (1 << preferences.quality) + "× MSAA",18,cyan);
         Text(1340,517,162,44,preferences.fps == 4 ? GameText.Unlimited.Get(matchOptions.en) :
@@ -188,53 +249,45 @@ public partial class LunarArena
         Text(1370,516,131,44,preferences.volumes[0]+" %",17,cyan,true,TextAnchor.MiddleRight);
     }
 
-    private void KeyboardSample()
+    private void BindingPreview(string[] actions, int held, int count)
     {
-        PreviewHeader(LocalText("ROZLOŽENÍ KLÁVES","KEY LAYOUT"), LocalText("2 HRÁČI","2 PLAYERS"));
-        string[] rows = { "1234567890-=", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
-        for (int j = 0; j < rows.Length; j++)
-            for (int i = 0; i < rows[j].Length; i++)
-            {
-                char c = rows[j][i];
-                DrawKey(1016+i*31+j*6,304+j*38,28,(KeyCode)char.ToLowerInvariant(c),c.ToString());
-            }
-        DrawKey(1016,456,54,KeyCode.LeftControl,"CTRL");
-        DrawKey(1074,456,44,KeyCode.LeftAlt,"ALT");
-        DrawKey(1122,456,146,KeyCode.Space,KeyLabel(KeyCode.Space));
-        DrawKey(1272,456,40,KeyCode.RightAlt,"ALT");
-        DrawKey(1316,456,76,KeyCode.RightControl,"R CTRL");
-        DrawKey(1400,456,32,KeyCode.LeftArrow,"←");
-        DrawKey(1436,456,32,KeyCode.DownArrow,"↓");
-        DrawKey(1472,456,32,KeyCode.RightArrow,"→");
-        DrawKey(1436,418,32,KeyCode.UpArrow,"↑");
-        RectFill(998,510,522,1,slate);
-        for (int j = 0; j < 2; j++)
+        string players = GameText.Player.Get(matchOptions.en);
+        string tag = count == 0 ? LocalText("2 HRÁČI", "2 PLAYERS") : LocalText("STISKNUTO  ", "PRESSED  ") + count;
+        PreviewHeader(LocalText("ZKOUŠKA OVLÁDÁNÍ", "CONTROL TEST"), tag);
+        Left(1018, 276, 160, LocalText("AKCE", "ACTION"), 16, dim);
+        for (int j = 0; j < GameRules.LocalSeats; j++)
+            Text(1190 + j * 159, 276, 149, 44, players + (j + 1), 16, BindingColor(j));
+        for (int i = 0; i < actions.Length; i++)
         {
-            var color = j == 0 ? cyan : PlayerTwo;
-            RectFill(1090+j*206,532,8,8,color);
-            Left(1110+j*206,514,150,GameText.Player.Get(matchOptions.en)+(j+1),16,color);
+            float y = 320 + i * 47;
+            RectFill(1014, y, 490, 1, slate);
+            Left(1018, y, 172, actions[i], 18, paper, 47);
+            for (int j = 0; j < GameRules.LocalSeats; j++)
+            {
+                int index = TankInput.Offset(j) + i;
+                bool selected = bind == index;
+                bool pressed = (held & (1 << index)) != 0;
+                float x = 1190 + j * 159;
+                if (pressed) RectFill(x, y + 5, 149, 37, BindingColor(j));
+                if (selected) Frame(x, y + 5, 149, 37, gold, 2);
+                string key = KeyLabel(matchOptions.keys[index]);
+                Text(x, y, 149, 47, key, key.Length == 1 ? 23 : 17, pressed ? navy : selected ? gold : dim);
+            }
         }
-    }
-
-    private void DrawKey(int x, int y, int w, KeyCode key, string label)
-    {
-        int id = System.Array.IndexOf(matchOptions.keys,key);
-        Color color = id < 0 ? dim : id < 5 ? cyan : PlayerTwo;
-        bool pressed = Input.GetKey(key);
-        RectFill(x,y,w,34,pressed ? color : id < 0 ? navy : Color.Lerp(navy,color,.2f));
-        Frame(x,y,w,34,id < 0 ? slate : color);
-        Text(x,y,w,34,label,12,pressed ? navy : color);
+        Frame(998, 269, 522, 294, slate);
+        RectFill(998, 586, 522, 1, slate);
+        BindingHints(actions, held, count);
     }
 
     private static void PreviewLine(int i, string title, string value, Color? color = null)
     {
         int y = 279 + i * 52;
         Left(1018,y,192,title,17,dim,52);
-        Text(1208,y,291,52,value,17,color ?? paper,true,TextAnchor.MiddleRight);
+        FitText(1218,y,281,52,value,17,color ?? paper,true,TextAnchor.MiddleRight);
         if (i < 4) RectFill(1018,y+51,482,1,slate);
     }
 
-    private void NetworkSample()
+    private void RefreshLocalAddress()
     {
         if (lastAdapter != preferences.adapter || Time.unscaledTime >= nextScan)
         {
@@ -242,14 +295,33 @@ public partial class LunarArena
             lastAdapter = preferences.adapter;
             var addresses = LanWire.Addresses(lastAdapter, out interfaceName);
             localIp = addresses.Count > 0 ? addresses[0].ToString() : null;
+            multipleAddresses = addresses.Count > 1;
         }
-        PreviewHeader(LocalText("STAV SÍTĚ","NETWORK STATUS"),"LAN   /   IPv4");
-        PreviewLine(0, LocalText("Stav","Status"), localIp == null ? LocalText("Bez adresy","No address") :
-            LocalText("Síť dostupná","Network available"), localIp == null ? gold : green);
+    }
+
+    private string LocalAddressLabel() => multipleAddresses
+        ? LocalText("První IPv4", "First IPv4") : LocalText("Místní IPv4", "Local IPv4");
+
+    private void HostNetworkSample()
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        RectFill(574, 450, 458, 1, slate);
+        Left(574, 459, 152, LocalAddressLabel(), 18, dim);
+        FitText(726, 459, 306, 44, localIp ?? LocalText("Bez adresy", "No address"), 18,
+            localIp == null || multipleAddresses ? gold : cyan, true, TextAnchor.MiddleRight);
+        Left(574, 503, 152, LocalText("Rozhraní", "Interface"), 18, dim);
+        FitText(726, 503, 306, 44, interfaceName ?? "—", 17, paper, true, TextAnchor.MiddleRight);
+    }
+
+    private void NetworkSample()
+    {
+        RefreshLocalAddress();
+        PreviewHeader(LocalText("MÍSTNÍ SÍŤ","LOCAL NETWORK"),"LAN   /   IPv4");
+        PreviewLine(0, LocalText("Spojení s hráči","Peer connection"), LocalText("Neověřeno","Not tested"), dim);
         PreviewLine(1, LocalText("Rozhraní","Interface"),interfaceName ?? "—");
-        PreviewLine(2, LocalText("Místní IP adresa","Local IP address"),localIp ?? "—");
+        PreviewLine(2, LocalAddressLabel(),localIp ?? LocalText("Bez adresy","No address"),localIp == null || multipleAddresses ? gold : cyan);
         bool valid = ushort.TryParse(preferences.port, out var port) && port > 0;
-        PreviewLine(3, LocalText("Herní port","Game port"),valid ? port + " / TCP" : LocalText("Neplatný port","Invalid port"),valid ? paper : gold);
+        PreviewLine(3, LocalText("Port hostitele","Hosting port"),valid ? port + " / TCP" : LocalText("Neplatný port","Invalid port"),valid ? paper : gold);
         PreviewLine(4, LocalText("Vyhledávání","Discovery"),preferences.visible ? LocalText("Viditelné","Visible") : LocalText("Skryté","Hidden"));
     }
 }

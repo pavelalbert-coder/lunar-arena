@@ -8,7 +8,7 @@ namespace Lunar.Interface
     using static Lunar.Interface.ArenaUi;
     using UnityEngine;
 
-    internal static class Scoreboard
+    internal sealed class Scoreboard
     {
         private static string WinnerLabel(int winner, bool en) => winner == 2 ? GameText.Draw.Get(en) :
             GameText.WinnerTeam.Get(en) + (winner == 0 ? "A" : "B");
@@ -92,38 +92,83 @@ namespace Lunar.Interface
             return single >= 0 ? ids+"   "+m.names[single] : ids;
         }
 
-        internal static void DrawFinal(MatchLog m, bool en)
+        private static readonly int[] Columns = {87,158,490,700,844,990,1155,1328};
+        private static readonly string[] FinalEn = {"#","PLAYER","TANK","KILLS","DAMAGE","ACCURACY","DEATHS","TOTAL"};
+        private static readonly string[] FinalCs = {"#","HRÁČ","TANK","ZNIČENO","ŠKODY","PŘESNOST","ÚMRTÍ","CELKEM"};
+        private static readonly string[] AwardsEn = {"MVP","SHARPSHOOTER","DEMOLISHER","SURVIVOR","BANK SHOT MASTER"};
+        private static readonly string[] AwardsCs = {"MVP","OSTROSTŘELEC","DEMOLÁTOR","NEZNIČITELNÝ","MISTR ODRAZŮ"};
+
+        private readonly string[] heads, awards, recipients;
+        private readonly string[][] rows;
+        private readonly int winner;
+        private readonly string winnerText;
+        private readonly int[] sides;
+        private readonly Standings.Standing[] order;
+
+        internal Scoreboard(MatchLog m, bool en)
         {
-            int winner = m.a == m.b ? 2 : m.a > m.b ? 0 : 1;
-            Left(520,166,232,WinnerLabel(winner, en),21,winner == 2 ? paper : TeamLight(winner));
-            int[] xs = {87,158,490,700,844,990,1155,1328};
-            string[] heads = en ? new[]{"#","PLAYER","TANK","KILLS","DAMAGE","ACCURACY","DEATHS","TOTAL"} :
-                                  new[]{"#","HRÁČ","TANK","ZNIČENO","ŠKODY","PŘESNOST","ÚMRTÍ","CELKEM"};
-            for (int j=0;j<heads.Length;j++) Left(xs[j],218,165,heads[j],16,dim);
-            var order = Standings.Rank(m.points,m.names.Length);
-            for (int row=0;row<order.Length;row++)
+            rows = new string[m.names.Length][];
+            if (m.points == null || m.rebounds == null)
+            {
+                heads = GameText.PlayerTeamTankKillsDamageAccuracyDeaths.Get(en);
+                for (int i = 0; i < rows.Length; i++)
+                    rows[i] = new[] {m.names[i], m.sides[i] == 0 ? "A" : "B", Duel.Names[m.models[i]],
+                        m.kills[i].ToString(), m.damage[i].ToString(), Ratio(m.hits[i],m.shots[i]), m.deaths[i].ToString()};
+                return;
+            }
+
+            winner = m.a == m.b ? 2 : m.a > m.b ? 0 : 1;
+            winnerText = WinnerLabel(winner, en);
+            heads = en ? FinalEn : FinalCs;
+            awards = en ? AwardsEn : AwardsCs;
+            recipients = new string[awards.Length];
+            for (int i = 0; i < awards.Length; i++)
+                recipients[i] = AwardWinners(m,i);
+            sides = m.sides;
+            order = Standings.Rank(m.points, rows.Length);
+            for (int row = 0; row < rows.Length; row++)
             {
                 int i = order[row].Player;
-                int rank = order[row].Place;
+                rows[row] = new[] {order[row].Place.ToString("00"), TankIds[i]+"   "+m.names[i], Duel.Names[m.models[i]],
+                    m.kills[i].ToString(), m.damage[i].ToString(), Ratio(m.hits[i],m.shots[i]), m.deaths[i].ToString(), m.points[i].ToString()};
+            }
+        }
+
+        internal void Draw()
+        {
+            if (order == null)
+            {
+                for (int j = 0; j < heads.Length; j++)
+                    Left(86 + j * 205, 224, 198, heads[j], 17, dim);
+                for (int i = 0; i < rows.Length; i++)
+                    for (int j = 0; j < rows[i].Length; j++)
+                        FitLeft(86 + j * 205, 284 + 58 * i, 198, rows[i][j], 19, j == 1 ? cyan : paper);
+                return;
+            }
+
+            Left(520,166,232,winnerText,21,winner == 2 ? paper : TeamLight(winner));
+            var xs = Columns;
+            for (int j=0;j<heads.Length;j++) Left(xs[j],218,165,heads[j],16,dim);
+            for (int row=0;row<order.Length;row++)
+            {
+                var cells = rows[row];
                 int y = 262 + row*48;
                 RectFill(85,y,1424,1,slate);
-                Left(xs[0],y,62,rank.ToString("00"),18,rank == 1 ? gold : dim);
-                Left(xs[1],y,324,TankIds[i]+"   "+m.names[i],19,TeamLight(m.sides[i]));
-                Left(xs[2],y,200,Duel.Names[m.models[i]],19);
-                Left(xs[3],y,134,m.kills[i].ToString());
-                Left(xs[4],y,134,m.damage[i].ToString());
-                Left(xs[5],y,150,Ratio(m.hits[i],m.shots[i]));
-                Left(xs[6],y,150,m.deaths[i].ToString());
-                Left(xs[7],y,150,m.points[i].ToString(),22,gold);
+                Left(xs[0],y,62,cells[0],18,order[row].Place == 1 ? gold : dim);
+                Left(xs[1],y,324,cells[1],19,TeamLight(sides[order[row].Player]));
+                Left(xs[2],y,200,cells[2],19);
+                Left(xs[3],y,134,cells[3]);
+                Left(xs[4],y,134,cells[4]);
+                Left(xs[5],y,150,cells[5]);
+                Left(xs[6],y,150,cells[6]);
+                Left(xs[7],y,150,cells[7],22,gold);
             }
-            string[] awards = en ? new[]{"MVP","SHARPSHOOTER","DEMOLISHER","SURVIVOR","BANK SHOT MASTER"} :
-                                   new[]{"MVP","OSTROSTŘELEC","DEMOLÁTOR","NEZNIČITELNÝ","MISTR ODRAZŮ"};
             for (int k=0;k<awards.Length;k++)
             {
                 int x = 81 + k*289;
                 NeonFrame(new Rect(x,667,279,90),k == 0 ? gold : slate,8);
                 Text(x,676,279,26,awards[k],16,k == 0 ? gold : dim);
-                Text(x+4,707,271,34,AwardWinners(m,k),18,paper);
+                Text(x+4,707,271,34,recipients[k],18,paper);
             }
         }
     }

@@ -21,20 +21,37 @@ public partial class LunarArena
         return GameText.MovingCoverFlankingSuppliesPortalEvadingAiming.Get(matchOptions.en)[(int)b.Action];
     }
 
-    private void ObserverTable(bool live)
+    private string[][] ObserverRows(bool live)
     {
-        string[] cols = GameText.TankTeamModelLevelPersonalityOrderBanksBreache.Get(matchOptions.en);
-        int[] xs = {88, 246, 346, 538, 750, 987, 1230, 1370, 1525};
-        for (int j = 0; j < 8; j++)
-            Left(xs[j], 224, xs[j + 1] - 5 - xs[j], cols[j], 17, dim);
-        for (int i = 0; i < matchOptions.Count; i++)
+        var rows = new string[matchOptions.Count][];
+        for (int i = 0; i < rows.Length; i++)
         {
             var t = duel.tanks[i];
             var b = pilots[i];
-            var cells = new[]{NameOf(i), t.side == 0 ? "A" : "B", Duel.Names[t.type], b == null ? "—" : Levels[match.Skills[i]], b == null ? GameText.Human.Get(matchOptions.en) : Roles[match.Personalities[i]], t.hp == 0 ? GameText.Out.Get(matchOptions.en) : b == null || !live ? "—" : Order(b), b == null ? "—" : (match.BankShots[i] + (live ? b.Banks : 0)).ToString(), b == null ? "—" : (match.CoverShots[i] + (live ? b.Breaches : 0)).ToString()};
-            for (int j = 0; j < 8; j++)
-                Left(xs[j], 284 + 58 * i, xs[j + 1] - 6 - xs[j], cells[j], 17, j == 0 ? PaintFor(i) : paper);
+            rows[i] = new[]
+            {
+                NameOf(i), t.side == 0 ? "A" : "B", Duel.Names[t.type],
+                b == null ? "—" : Levels[match.Skills[i]],
+                b == null ? GameText.Human.Get(matchOptions.en) : Roles[match.Personalities[i]],
+                t.hp == 0 ? GameText.Out.Get(matchOptions.en) : b == null || !live ? "—" : Order(b),
+                b == null ? "—" : (match.BankShots[i] + (live ? b.Banks : 0)).ToString(),
+                b == null ? "—" : (match.CoverShots[i] + (live ? b.Breaches : 0)).ToString()
+            };
         }
+        return rows;
+    }
+
+    private static readonly int[] ObserverColumns = {88, 246, 346, 538, 750, 987, 1230, 1370, 1525};
+
+    private void ObserverTable(string[][] rows)
+    {
+        string[] cols = GameText.TankTeamModelLevelPersonalityOrderBanksBreache.Get(matchOptions.en);
+        var xs = ObserverColumns;
+        for (int j = 0; j < cols.Length; j++)
+            Left(xs[j], 224, xs[j + 1] - 5 - xs[j], cols[j], 17, dim);
+        for (int i = 0; i < rows.Length; i++)
+            for (int j = 0; j < rows[i].Length; j++)
+                FitLeft(xs[j], 284 + 58 * i, xs[j + 1] - 6 - xs[j], rows[i][j], 17, j == 0 ? PaintFor(i) : paper);
 
         Left(88, 736, 1380, GameText.BankAndBreachCountsIncludeAttemptedShotsThatMi.Get(matchOptions.en), 15, dim);
     }

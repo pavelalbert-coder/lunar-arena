@@ -1,5 +1,14 @@
 # Lunar Arena
 
+## 1.2.0
+
+- NPCs take cover from incoming fire, plan safer routes through portals and check for allies before firing. Healthy Collectors leave repairs for damaged teammates.
+- Steel shields tanks from shell damage. Active supplies and portal transfers can finish after the last opponent falls. Tanks are less likely to get stuck after a chain of collisions.
+- Set movement and fire keys around each tank in Settings. Hold keys to check both players' controls. The team score stays centered until one side needs space for a fifth tank.
+- LAN hosts now catch quick fire taps and clear stale movement after a connection stalls. The room list shows available seats more accurately. Joining another room keeps your hosting port.
+- Review the effects of restoring defaults before confirming. Results and roster screens reuse their rows while open.
+- The game skips unchanged saves and offers a retry if saving fails on exit. Windows Setup handles upgrades through the installation folder or its Game subfolder and checks optional LAN rules during repair.
+
 ## 1.1.1
 
 - See whether a LAN connection reached the host, which address and port were used and what to check next. The game now distinguishes timeouts, refused connections, network errors and incompatible protocols.

@@ -60,7 +60,15 @@ namespace Lunar.Diagnostics
             clone[2].Style = 2;
             valid &= tracker.Changed(baseline, clone, 123) && original[2].Style == GameRules.RandomStyle;
             valid &= GameText.Random.Get(false) != GameText.Random.Get(true) && MenuNavigation.Settings.Length == 7;
-            valid &= TankInput.ValidBindings(TankInput.Defaults());
+            valid &= CheckTankProfiles();
+            valid &= CheckLocalizedChoices();
+            var bindings = TankInput.Defaults();
+            TankInput.Bind(bindings, 4, KeyCode.LeftShift);
+            TankInput.Bind(bindings, 9, KeyCode.Keypad0);
+            TankInput.Bind(bindings, 4, KeyCode.Keypad0);
+            valid &= TankInput.ValidBindings(bindings) && bindings[4] == KeyCode.Keypad0 &&
+                     bindings[9] == KeyCode.LeftShift && TankInput.Defaults()[4] == KeyCode.Space;
+            valid &= CheckTeamStrip();
             var options = new Preferences { volumes = null };
             options.NormalizeAudio();
             valid &= options.audioProfile == 0 && options.volumes.Length == 9;
@@ -73,6 +81,152 @@ namespace Lunar.Diagnostics
             else
                 Debug.LogError("CONTRACT CHECK FAILED");
             return valid;
+        }
+
+        private bool CheckTankProfiles()
+        {
+            // TankProfile belongs to Assembly-CSharp. Inspect it only here and reject a silent fallback.
+            var fields = typeof(Spec).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+            for (int i = 0; i < GameRules.ModelCount; i++)
+            {
+                string path = $"{(TankModel)i}Config";
+                var asset = Resources.Load<ScriptableObject>(path);
+                var actual = battleView.Specs[i];
+                if (!asset || actual == null || !Equals(asset.GetType().GetField("model")?.GetValue(asset), i) ||
+                    !ReferenceEquals(asset.GetType().GetField("settings")?.GetValue(asset), actual))
+                {
+                    Debug.LogError($"Missing or mismatched tank profile: {path}");
+                    return false;
+                }
+                var expected = Spec.Default(i);
+                // Include the effective value of pattern, omitted in the original assets.
+                foreach (var field in fields)
+                {
+                    object a = field.GetValue(actual), b = field.GetValue(expected);
+                    if (a is float x && b is float y ? Mathf.Abs(x - y) <= .00001f : Equals(a, b)) continue;
+                    Debug.LogError($"{path}.{field.Name} is {a}, expected {b}");
+                    return false;
+                }
+            }
+            Debug.Log($"TANK PROFILES CHECK OK models={GameRules.ModelCount} fields={fields.Length}");
+            return true;
+        }
+
+        private static bool CheckLocalizedChoices()
+        {
+            static bool Tab(Page[] pages, string[] titles, Page page, string label)
+            {
+                int slot = System.Array.IndexOf(pages, page);
+                return slot >= 0 && titles.Length == pages.Length &&
+                       string.Equals(titles[slot], label, System.StringComparison.OrdinalIgnoreCase);
+            }
+
+            foreach (var field in typeof(GameText).GetFields(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic))
+            {
+                if (field.FieldType != typeof(Translation<string[]>)) continue;
+                var labels = (Translation<string[]>)field.GetValue(null);
+                var cs = labels.Get(false);
+                var en = labels.Get(true);
+                if (cs == null || en == null || cs.Length == 0 || cs.Length != en.Length || ReferenceEquals(cs, en) ||
+                    System.Array.Exists(cs, string.IsNullOrWhiteSpace) || System.Array.Exists(en, string.IsNullOrWhiteSpace))
+                {
+                    Debug.LogError($"Incomplete localized choices: {field.Name}");
+                    return false;
+                }
+            }
+            foreach (bool en in new[] { false, true })
+            {
+                var home = GameText.HomeTitles.Get(en);
+                var settings = GameText.GraphicsAudioControlsGameNetworkLanguageReset.Get(en);
+                var actions = GameText.ForwardReverseLeftRightFire.Get(en);
+                var levels = GameText.BotDifficulties.Get(en);
+                var roles = GameText.BotPersonalities.Get(en);
+                var physics = GameText.PhysicsLevels.Get(en);
+                if (!Tab(MenuNavigation.Home, home, Page.LAN, GameText.NetworkPlay.Get(en)) ||
+                    !Tab(MenuNavigation.Home, home, Page.Profiles, en ? "Profiles" : GameText.PlayerProfiles.Get(false)) ||
+                    !Tab(MenuNavigation.Settings, settings, Page.Language, GameText.Language.Get(en)) ||
+                    GameText.PlayersRulesMapNpc.Get(en).Length != MenuNavigation.Lobby.Length ||
+                    GameText.PlayerTanksHistory.Get(en).Length != MenuNavigation.Stats.Length ||
+                    GameText.PlayerTeamTankKillsDamageAccuracyDeaths.Get(en).Length != 7 ||
+                    GameText.TankTeamModelLevelPersonalityOrderBanksBreache.Get(en).Length != 8 ||
+                    actions.Length != TankInput.Offset(1) || actions[4] != (en ? "Fire" : "Střelba") ||
+                    levels.Length != GameRules.RandomSkill + 1 || roles.Length != GameRules.RandomStyle + 1 ||
+                    levels[GameRules.RandomSkill] != (en ? "Random" : "Náhodná") ||
+                    roles[GameRules.RandomStyle] != levels[GameRules.RandomSkill] ||
+                    physics.Length != System.Enum.GetNames(typeof(PhysicsLevel)).Length ||
+                    physics[(int)PhysicsLevel.Standard] != (en ? "Standard" : "Standardní"))
+                {
+                    Debug.LogError($"Wrong choice count or order: {(en ? "EN" : "CS")}");
+                    return false;
+                }
+            }
+            Debug.Log("LOCALIZED CHOICES CHECK OK");
+            return true;
+        }
+
+        private static bool CheckTeamStrip()
+        {
+            // Both teams keep their original slots, with the score as close to centre as possible.
+            const float pitch = 185;
+            for (int count = 2; count <= GameRules.MaxTanks; count++)
+                for (int left = 1; left < count; left++)
+                {
+                    int right = count - left;
+                    float center = BattleHud.ScoreCenter(left, right);
+                    if (center != Mathf.Clamp(800f, 60 + left*pitch, 1540 - right*pitch)) return false;
+                    for (int slot = -left; slot < right; slot++)
+                    {
+                        float x = BattleHud.CardLeft(center, slot);
+                        float end = x + BattleHud.CardPitch - 8;
+                        if (x < 10 || end > 1590 || end - x != 177) return false;
+                        if (slot < 0 ? end > center - 58 : x < center + 58) return false;
+                        if (slot != -left && slot != 0 && x - BattleHud.CardLeft(center, slot - 1) != pitch) return false;
+                    }
+                }
+            Debug.Log("TEAM STRIP CHECK OK");
+            return true;
+        }
+
+        private static bool CheckLanDisplay(string directory)
+        {
+            for (int slot = 1; slot <= 2; slot++)
+            {
+                using var seed = new SaveRepository(directory, slot);
+                var first = new DisplaySelection(seed.LoadPreferences());
+                if (first.Width != 1280 || first.Height != 720 || first.Mode != 1) return false;
+                seed.Save(seed.LoadMatch(), null, null, new Preferences(), seed.LoadProfiles());
+                if (seed.WriteFailed) return false;
+            }
+
+            using (var first = new SaveRepository(directory, 1))
+            using (var second = new SaveRepository(directory, 2))
+            {
+                var primary = first.LoadPreferences();
+                var secondary = second.LoadPreferences();
+                var a = new DisplaySelection(primary, true);
+                var b = new DisplaySelection(secondary, true);
+                if (a.Width != 1280 || b.Width != 1280 || a.Mode != 1 || b.Mode != 1) return false;
+                primary.quality = 3;
+                a.Select(a.Resolution, a.Mode);
+                b.Select(2, b.Mode);
+                first.Save(first.LoadMatch(), null, null, primary, first.LoadProfiles());
+                second.Save(second.LoadMatch(), null, null, secondary, second.LoadProfiles());
+                if (first.WriteFailed || second.WriteFailed) return false;
+            }
+
+            using var one = new SaveRepository(directory, 1);
+            using var two = new SaveRepository(directory, 2);
+            var saved = one.LoadPreferences();
+            var normal = new DisplaySelection(saved);
+            var changed = new DisplaySelection(two.LoadPreferences());
+            if (saved.quality != 3 || normal.Width != 1920 || normal.Height != 1080 || normal.Mode != 0 ||
+                changed.Width != 2560 || changed.Mode != 0) return false;
+            var window = new DisplaySelection(saved, true);
+            window.Select(window.Resolution, 0);
+            window.Select(window.Resolution, 1);
+            if (saved.res != 1 || saved.display != 1) return false;
+            Debug.Log("LAN DISPLAY CHECK OK");
+            return true;
         }
 
         private static bool CheckSavedData()
@@ -100,6 +254,7 @@ namespace Lunar.Diagnostics
             System.IO.Directory.CreateDirectory(dir);
             try
             {
+                if (!CheckLanDisplay(System.IO.Path.Combine(dir, "display"))) return false;
                 using var writer = new SaveRepository(dir, 1);
                 var store = writer.LoadProfiles();
                 if (store.users.Count != 0 || writer.ReadOnly) return false;
@@ -172,7 +327,7 @@ namespace Lunar.Diagnostics
                     if (!guarded.ReadOnly || guarded.Warning(false) != GameText.ReadOnlySave.Get(false) ||
                         guarded.Warning(true) != GameText.ReadOnlySave.Get(true) || System.IO.File.ReadAllText(file) != invalid) return false;
                 }
-                if (!CheckRepair(dir, file, json) || !CheckLockedSave(dir, file)) return false;
+                if (!CheckRepair(dir, file, json) || !CheckLockedSave(dir, file) || !CheckRepeatedSave(dir)) return false;
                 var blocked = System.IO.Path.Combine(dir, "blocked");
                 using var retry = new SaveRepository(blocked, 1);
                 retry.LoadMatch();
@@ -273,11 +428,12 @@ namespace Lunar.Diagnostics
                 var card = new ScoreCounter(seriesCheck.Points[0], seriesCheck.TotalKills(0));
                 int previous = (battleView.Specs[1].hp + 130) * (i - 1);
                 card.Update(game.tanks[0], 0);
-                if (card.Score != previous.ToString() || card.Destroyed != (i - 1).ToString() || card.Delta != null) return false;
+                if (card.Score != previous.ToString() || card.Destroyed != (i - 1).ToString() || card.Delta != 0) return false;
                 game.Hurt(game.tanks[1],10000,0);
                 card.Update(game.tanks[0], 1);
                 card.Update(game.tanks[0], 2);
-                if (card.Score != (previous + battleView.Specs[1].hp + 50).ToString() || card.Destroyed != i.ToString()) return false;
+                if (card.Score != (previous + battleView.Specs[1].hp + 50).ToString() || card.Destroyed != i.ToString() ||
+                    card.Delta != battleView.Specs[1].hp + 50) return false;
                 game.winner = 0;
                 var live = seriesCheck.Snapshot(game, rules, true, "test");
                 if (live.kills[0] != i || seriesCheck.TotalKills(0) != i-1) return false;
@@ -634,6 +790,17 @@ namespace Lunar.Diagnostics
         private IEnumerator VerifyRematch(bool host, int expectedRounds, int humans, System.Action<bool> complete)
         {
             networkHost.NetworkContinue();
+            if (!host)
+            {
+                if (menuHost.Page != Page.Results) throw new System.Exception("Guest results missing");
+                menuHost.Back();
+                if (menuHost.Page != Page.Round || !networkHost.Online || !battleView.Finished)
+                    throw new System.Exception("Guest lost final round");
+                networkHost.NetworkContinue();
+                if (menuHost.Page != Page.Results || menuHost.Data.users[0].stats.recent.Count != 1)
+                    throw new System.Exception("Guest results changed on review");
+                Debug.Log("GUEST RESULTS CHECK OK");
+            }
             yield return new WaitForSecondsRealtime(.5f);
             if (host) networkHost.NetworkContinue();
             float until = battleView.Now + 4;

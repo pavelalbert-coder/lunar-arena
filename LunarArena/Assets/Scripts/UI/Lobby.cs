@@ -192,7 +192,7 @@ public partial class LunarArena
             bool first = i < split;
             RectFill(72, y, 1456, 51, row % 2 == 0 ? Hex("182C40") : Hex("112236"));
             RectFill(72, y, 7, 51, first ? paints[0] : paints[3]);
-            Text(86, y, 174, 51, NameOf(i), 19, paper, false);
+            FitText(86, y, 174, 51, NameOf(i), 19, paper, false);
             Text(272, y, 88, 51, first ? "A" : "B", 19, first ? cyan : paints[3]);
             var npc = matchOptions[i];
             if (readOnly)

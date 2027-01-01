@@ -40,6 +40,7 @@ internal static class UninstallTests
                 Check(lan != null && !lan.Checked && lan.Enabled, "LAN requires explicit opt-in");
             }
             Registry.Setup.DeleteValue("Path", false);
+            CheckPlans(args[0]);
             Run(args[0], false);
             Run(args[0], true);
             Run(args[0], true, true);
@@ -53,6 +54,112 @@ internal static class UninstallTests
     }
 
 #if !UNINSTALLER
+    private static void RejectPlan(string folder, bool recovery)
+    {
+        try { Package.Inspect(folder); }
+        catch (IOException ex)
+        {
+            if (recovery) Check(ex.Message.Contains("new empty folder") && ex.Message.Contains("Profiles"), "recovery guidance");
+            return;
+        }
+        throw new Exception("Unsafe installation plan accepted for " + folder);
+    }
+
+    private static void CheckPlans(string scratch)
+    {
+        string root = Path.Combine(scratch, "Plan");
+        string game = Path.Combine(root, "Game");
+        string boot = Path.Combine(game, @"LunarArena_Data\boot.config");
+        string info = Path.Combine(game, @"LunarArena_Data\app.info");
+        string tool = Path.Combine(root, "Uninstall.exe");
+        string marker = Path.Combine(root, "notes.txt");
+        var fresh = Package.Inspect(game);
+        Check(fresh.Action == "Install" && fresh.Root == game && fresh.Game != game, "new folder named Game");
+        Directory.CreateDirectory(root);
+        Check(Package.Inspect(root).Action == "Install", "empty destination");
+        File.WriteAllText(marker, "keep");
+        RejectPlan(root, false);
+        Check(File.ReadAllText(marker) == "keep", "unrelated folder");
+        File.Delete(marker);
+        Package.Install(Package.Inspect(root), delegate { });
+        CheckCanceledPermission(Package.Inspect(root));
+        var nested = Package.Inspect(Package.FromPicker(game));
+        Check(nested.Root == root && nested.Game == game && nested.SelectedGameFolder && nested.CanRemove, "nested Game");
+        File.WriteAllText(boot, "build-guid=previous");
+        Registry.Setup.SetValue("Path", root);
+        Registry.Setup.SetValue("Build", "previous");
+        Registry.Setup.SetValue("Version", "1.2.2");
+        var update = Package.Inspect(game);
+        Check(update.Action == "Update" && update.Root == root && update.Game == game && !update.CanRemove, "nested update");
+        Package.Install(update, delegate { });
+        Package.Remember(update);
+        Check(Package.DefaultPath() == root && (string)Registry.Setup.GetValue("Build") == Release.BuildId &&
+            (string)Registry.Setup.GetValue("Version") == Release.Version, "upgrade refreshes registration");
+        Check(Package.Inspect(root).CanRemove && Package.Inspect(game).CanRemove, "matching identity after update");
+        Registry.Setup.values.Clear();
+        File.WriteAllText(marker, "keep");
+        foreach (string file in new[] { boot, info })
+        {
+            byte[] original = File.ReadAllBytes(file);
+            File.Delete(file);
+            RejectPlan(root, true);
+            RejectPlan(game, true);
+            Check(!File.Exists(file) && File.ReadAllText(marker) == "keep", "missing identity preserved");
+            File.WriteAllText(file, "invalid");
+            RejectPlan(root, true);
+            File.WriteAllBytes(file, original);
+        }
+        string identity = File.ReadAllText(boot);
+        File.AppendAllText(boot, "\nbuild-guid=" + Release.BuildId);
+        RejectPlan(root, true);
+        File.WriteAllText(boot, identity);
+        File.WriteAllText(tool, "foreign");
+        RejectPlan(game, true);
+        var conflict = Package.Inspect(root);
+        Check(Package.HasToolConflict(conflict) && conflict.CanRemove, "conflict blocks repair but permits safe removal");
+        Check(File.ReadAllText(tool) == "foreign", "foreign parent tool");
+        File.Delete(tool);
+        RejectPlan(game, false);
+        bool stale = false;
+        try { Package.Install(nested, delegate { }); } catch (IOException) { stale = true; }
+        Check(stale && !File.Exists(tool), "missing parent tool invalidates nested plan");
+        Package.Install(Package.Inspect(root), delegate { });
+        Check(Package.Inspect(game).CanRemove, "explicit root repairs missing uninstaller");
+        File.Delete(tool);
+        foreach (string launcher in new[] { "Launch-LAN.exe", "Launch-Two-Windows.exe", "Launch-LAN.cmd", "Launch-Two-Windows.cmd" })
+        {
+            string file = Path.Combine(game, launcher);
+            File.WriteAllText(file, "portable launcher fixture");
+            var portable = Package.Inspect(Package.FromPicker(game));
+            Check(portable.Root == game && portable.Game == game && !portable.CanRemove, "portable ZIP named Game: " + launcher);
+            RejectPlan(Package.FromPicker(root), false);
+            Check(!File.Exists(tool) && File.ReadAllText(marker) == "keep", "portable parent untouched");
+            File.Delete(file);
+        }
+        Console.WriteLine("PACKAGE PLANS OK");
+    }
+
+    private static void CheckCanceledPermission(Plan plan)
+    {
+        int checks = 0, requests = 0;
+        Func<System.Diagnostics.ProcessStartInfo, int> decline = delegate(System.Diagnostics.ProcessStartInfo start)
+        {
+            if (start.Verb == "runas")
+            {
+                requests++;
+                throw new System.ComponentModel.Win32Exception(1223);
+            }
+            checks++;
+            return 4;
+        };
+        string message = LanFirewall.Add(plan, System.Net.IPAddress.Parse("192.168.10.18"), decline);
+        Check(message.Contains("declined") && message.Contains("locally") && requests == 1 && checks == 0,
+            "declined LAN permission keeps local play available");
+        Check(!LanFirewall.Remove(plan, decline) && requests == 2 && checks == 1, "declined firewall cleanup reported");
+        Check(Package.Inspect(plan.Root).CanRemove, "cancellation leaves installation intact");
+        Console.WriteLine("SIMULATED UAC CANCELLATION OK");
+    }
+
     private static void Run(string scratch, bool purge, bool clean = false)
     {
         string root = Path.Combine(scratch, clean ? "Clean" : purge ? "Erase" : "Keep");

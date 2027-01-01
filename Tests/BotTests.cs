@@ -38,9 +38,8 @@ class BotTests
             int ticks = 0;
             for (; ticks < 90 * 90 && d.winner < 0; ticks++)
             {
-                if (d.Alive(0) * d.Alive(1) > 0)
-                    for (int i = solo ? 1 : 0; i < count; i++)
-                        b[i].Step(1f / 90);
+                for (int i = solo ? 1 : 0; i < count; i++)
+                    b[i].Step(1f / 90);
                 d.Tick(1f / 90);
             }
 

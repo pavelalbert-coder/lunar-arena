@@ -22,6 +22,82 @@ namespace Lunar.Bots
             Console.WriteLine("OK " + name);
         }
 
+        private static BotPilot Collector(Duel.Bonus kind = Duel.Bonus.Repair)
+        {
+            var bot = Create(Personality.Collector, (int)Difficulty.Veteran);
+            var d = bot.game;
+            d.field.physics = PhysicsLevel.Standard;
+            d.field.drops = true;
+            d.tanks[2].hp--;
+            d.StartSupplies();
+            bot.me.z = 0;
+            d.tanks[1].z = 6;
+            d.supply = new Duel.Drop {kind = kind, eta = 0, x = -7};
+            return bot;
+        }
+
+        private static void Advance(BotPilot bot, int steps)
+        {
+            Action<int, float> steer = (id, dt) => bot.squad[id]?.Step(dt);
+            for (int i = 0; i < steps; i++) MatchEngine.Advance(bot.game, 1f / 120, steer);
+        }
+
+        private static BotPilot AddAlly(BotPilot bot, int hp, float x, float z)
+        {
+            var tank = bot.game.tanks[1];
+            tank.hp = hp;
+            tank.x = x;
+            tank.z = z;
+            return bot.squad[1] = new BotPilot(bot.game, 1, (int)Difficulty.Veteran,
+                (int)Personality.Balanced, 42, bot.squad);
+        }
+
+        private static void CheckPriority(Duel.Bonus kind, int hp, int allyHp)
+        {
+            var bot = Collector(kind);
+            var ally = AddAlly(bot, allyHp, -10, 2);
+            bot.me.hp = hp;
+            // Give the closer ally first claim, even when the Collector already has a boost.
+            if (kind == Duel.Bonus.Engine) bot.me.boost = 5;
+            if (kind == Duel.Bonus.Loader) bot.me.loader = 5;
+            ally.Step(1f / 120);
+            bot.Step(1f / 120);
+            Check(ally.Action == Task.Collect && bot.Action == Task.Collect,
+                $"Collector pursues {kind} despite a closer ally, HP {hp}/{allyHp}");
+        }
+
+        private static void CheckCollector()
+        {
+            var bot = Collector();
+            Advance(bot, 1);
+            Check(bot.Action != Task.Collect, "healthy Collector ignores a landed repair");
+            Advance(bot, 360);
+            Check(bot.me.fired > 0 && bot.game.supply != null, "healthy Collector shoots before repair expiry");
+
+            bot = Collector();
+            bot.game.supply.eta = .35f;
+            Advance(bot, 24);
+            Check(bot.Action != Task.Collect, "healthy Collector ignores a falling repair");
+            bot.game.Hurt(bot.me, 1, 2);
+            Advance(bot, 60);
+            Check(bot.Action == Task.Collect, "Collector reconsiders repair after losing one HP");
+            Advance(bot, 300);
+            Check(bot.game.pickup == 0 && bot.me.hp == bot.me.spec.hp, "Collector restores the missing HP");
+
+            bot = Collector();
+            var ally = AddAlly(bot, 30, -11, 0);
+            bot.me.x = -9;
+            bot.game.supply = new Duel.Drop {kind = Duel.Bonus.Repair, x = -5};
+            Advance(bot, 480);
+            Check(bot.game.pickup == 1 && ally.me.hp == 50, "healthy Collector leaves the repair to its injured ally");
+
+            CheckPriority(Duel.Bonus.Repair, 99, 20);
+            CheckPriority(Duel.Bonus.Repair, 95, 20);
+            CheckPriority(Duel.Bonus.Repair, 20, 95);
+            CheckPriority(Duel.Bonus.Engine, 100, 20);
+            CheckPriority(Duel.Bonus.Loader, 100, 20);
+        }
+
         private static void Main()
         {
             float[] times = {1.5f,.95f,.59f,.39f,.26f,.17f};
@@ -51,10 +127,7 @@ namespace Lunar.Bots
             coward.me.hp--;
             coward.Step(dt);
             Check(coward.Action == Task.Evade && !coward.me.loading, "panic");
-            var collector = Create(Personality.Collector);
-            collector.game.supply = new Duel.Drop{kind=Duel.Bonus.Repair,eta=0,x=0,z=0};
-            collector.Step(dt);
-            Check(collector.Action == Task.Collect, "full health repair priority");
+            CheckCollector();
             var confused = Create(Personality.Confused);
             confused.traitClock = 0;
             confused.Step(dt);

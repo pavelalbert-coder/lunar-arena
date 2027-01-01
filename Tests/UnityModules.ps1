@@ -32,6 +32,9 @@ foreach ($module in $modules) {
     }
 }
 
+if ($missing.Count) {
+    Write-Output "Review package provenance independently. Missing UPM fingerprints for $($missing -join ', ')."
+}
 if (!(Test-Path -LiteralPath $snapshot)) {
     Write-Warning "No local reference for Unity $revision. Only names, versions and DLL presence checked."
     return

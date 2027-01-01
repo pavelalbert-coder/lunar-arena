@@ -31,6 +31,7 @@ namespace Lunar.Storage
         private FileStream writer;
         private bool backupRequired;
         private bool busy;
+        private string lastSavedJson;
 
         public void Dispose()
         {
@@ -47,10 +48,12 @@ namespace Lunar.Storage
         public SaveRepository() { }
 
         private readonly Action<string> testError;
+        private readonly Action testBeforeFlush;
 
-        internal SaveRepository(string directory, int slot, Action<string> onError = null)
+        internal SaveRepository(string directory, int slot, Action<string> onError = null, Action beforeFlush = null)
         {
             testError = onError;
+            testBeforeFlush = beforeFlush;
             testDirectory = directory;
             testSlot = slot;
         }
@@ -104,7 +107,9 @@ namespace Lunar.Storage
                 saved.preferences.Normalize();
                 saved.profiles.Repair();
                 // Includes old saves whose missing fields were initialized by JsonUtility.
-                backupRequired = !readOnly && !SaveJson.Equivalent(json, JsonUtility.ToJson(saved));
+                string normalized = JsonUtility.ToJson(saved);
+                backupRequired = !readOnly && !SaveJson.Equivalent(json, normalized);
+                if (!backupRequired && !readOnly) lastSavedJson = normalized;
                 state = saved;
             }
             catch (FileNotFoundException) { }
@@ -189,14 +194,18 @@ namespace Lunar.Storage
             state.match = beforeSimulation ?? localCopy ?? opt;
             state.preferences = pref;
             state.profiles = data;
+            // These objects are edited in place. Compare their contents, not their references.
+            string json = JsonUtility.ToJson(state);
+            if (!WriteFailed && !backupRequired && json == lastSavedJson && File.Exists(path)) return;
             string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                var bytes = Encoding.UTF8.GetBytes(JsonUtility.ToJson(state));
+                var bytes = Encoding.UTF8.GetBytes(json);
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     stream.Write(bytes, 0, bytes.Length);
+                    testBeforeFlush?.Invoke();
                     stream.Flush(true);
                 }
                 if (backupRequired)
@@ -207,6 +216,7 @@ namespace Lunar.Storage
                 }
                 else if (File.Exists(path)) File.Replace(temp, path, null);
                 else File.Move(temp, path);
+                lastSavedJson = json;
                 WriteFailed = false;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -229,15 +239,11 @@ namespace Lunar.Storage
         public Preferences LoadPreferences()
         {
             Load();
-            var pref = state.preferences;
-            if (pref == null)
-            {
-                pref = new Preferences();
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-                pref.res = 0;
-                pref.display = 1;
+            var pref = state.preferences ?? Preferences.FirstWindowsLaunch();
+#else
+            var pref = state.preferences ?? new Preferences();
 #endif
-            }
             pref.Normalize();
             return pref;
         }

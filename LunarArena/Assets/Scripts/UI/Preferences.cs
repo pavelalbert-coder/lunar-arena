@@ -1,6 +1,7 @@
 using Lunar.Matches;
 using Lunar.Interface;
 using Lunar.Settings;
+using Lunar.Simulation;
 using static Lunar.Interface.ArenaUi;
 using UnityEngine;
 using static UnityEngine.Mathf;
@@ -8,19 +9,17 @@ using static UnityEngine.Mathf;
 public partial class LunarArena
 {
     private Preferences preferences;
+    private DisplaySelection displaySelection;
 
     private void LoadSettings()
     {
         preferences = saves.LoadPreferences();
+        bool lanWindow = false;
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lanWindow") >= 0)
-        {
-            preferences.res = 0;
-            preferences.display = 1;
-            address = "127.0.0.1";
-        }
-
+        lanWindow = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lanWindow") >= 0;
+        if (lanWindow) address = "127.0.0.1";
 #endif
+        displaySelection = new DisplaySelection(preferences, lanWindow);
         data = saves.LoadProfiles();
         ApplySettings();
     }
@@ -41,10 +40,12 @@ public partial class LunarArena
         Application.targetFrameRate = ApplicationLimit(preferences.fps);
         ApplyAudio();
 #if !UNITY_EDITOR
-        int w = new[]{1280, 1920, 2560, 3840}[preferences.res];
-        Screen.SetResolution(w, w * 9 / 16, preferences.display == 0 ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
+        Screen.SetResolution(displaySelection.Width, displaySelection.Height,
+            displaySelection.Mode == 0 ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
 #endif
     }
+
+    private bool reservedBinding;
 
     private void ReadBinding()
     {
@@ -54,7 +55,7 @@ public partial class LunarArena
                 continue;
             if (k == KeyCode.M || k == KeyCode.P || k == KeyCode.Return || k == KeyCode.KeypadEnter)
             {
-                Toast(GameText.ReservedKey.Get(matchOptions.en));
+                reservedBinding = true;
                 return;
             }
 
@@ -62,6 +63,76 @@ public partial class LunarArena
             bind = -1;
             return;
         }
+    }
+
+    private static Color BindingColor(int player) => player == 0 ? cyan : PlayerTwo;
+
+    private void ActionBindings()
+    {
+        string[] actions = GameText.ForwardReverseLeftRightFire.Get(matchOptions.en);
+        int held = 0, count = 0;
+        fleet ??= new FleetPreview();
+        RectFill(501, 232, 1, 440, slate);
+        for (int player = 0; player < GameRules.LocalSeats; player++)
+        {
+            float center = 286 + 432 * player;
+            Color color = BindingColor(player);
+            Text(center - 112, 228, 224, 40, GameText.Player.Get(matchOptions.en) + (player + 1), 21, color);
+            RectFill(center - 190, 248, 115, 1, slate);
+            RectFill(center + 75, 248, 115, 1, slate);
+            fleet.Draw(new Rect(center - 83, 368, 166, 111), (int)(player == 0 ? TankModel.Orion : TankModel.Swift),
+                paints[player == 0 ? 0 : 4], 0, shop.emblems.Texture(player == 0 ? 0 : 6), true);
+            for (int i = 0; i < actions.Length; i++)
+            {
+                int index = TankInput.Offset(player) + i;
+                bool pressed = Input.GetKey(matchOptions.keys[index]);
+                if (pressed)
+                {
+                    held |= 1 << index;
+                    count++;
+                }
+                float x = center + (i == 2 ? -139 : i == 3 ? 139 : 0);
+                float y = i == 0 ? 280 : i == 1 ? 489 : i == 4 ? 602 : 384;
+                float width = i < 2 ? 124 : i == 4 ? 380 : 102;
+                var area = new Rect(x - width / 2, y, width, i == 4 ? 63 : 83);
+                if (widgets.CustomButton(area, out bool hover))
+                {
+                    bind = index;
+                    reservedBinding = false;
+                }
+                if (bind == index) widgets.FocusLastButton();
+                if (Event.current.type == EventType.Repaint)
+                    BindingButton(area, index, actions[i], color, i == 4, pressed, hover && bind < 0);
+            }
+        }
+
+        string reset = GameText.DefaultKeys.Get(matchOptions.en);
+        if (bind >= 0) DisabledButton(90, 708, 825, 45, reset);
+        else if (widgets.Button(90, 708, 825, 45, reset)) matchOptions.keys = TankInput.Defaults();
+        if (Event.current.type == EventType.Repaint) BindingPreview(actions, held, count);
+    }
+
+    private void BindingButton(Rect area, int index, string action, Color color, bool fire, bool pressed, bool hover)
+    {
+        bool selected = bind == index;
+        Color ink = selected ? gold : color;
+        if (fire)
+        {
+            RectFill(area.x, area.y - 15, area.width, 1, slate);
+            RectFill(area.x, area.y, area.width, area.height, Color.Lerp(navy, ink, .075f));
+            Frame(area.x, area.y, area.width, area.height, selected || hover ? ink : slate, selected || hover ? 2 : 1);
+            Text(area.x, area.y, 144, area.height, action.ToUpperInvariant(), 18, selected || pressed ? ink : paper);
+        }
+        else
+            Text(area.x, area.y, area.width, 29, action, 18, selected || pressed ? ink : paper);
+
+        var key = fire ? new Rect(area.x + 151, area.y + 9, 218, 45) : new Rect(area.x, area.y + 34, area.width, 49);
+        string label = !selected ? KeyLabel(matchOptions.keys[index]) : fire
+            ? LocalText("STISKNI KLÁVESU", "PRESS A KEY") : LocalText("STISKNI", "PRESS KEY");
+        int size = fire ? 18 : selected ? 15 : label.Length == 1 ? 26 : label.Length > 8 ? 15 : 18;
+        RectFill(key.x, key.y, key.width, key.height, pressed || selected ? ink : Color.Lerp(navy, ink, hover ? .22f : .10f));
+        Frame(key.x, key.y, key.width, key.height, hover ? paper : ink, hover ? 3 : 1);
+        FitText(key.x + 3, key.y, key.width - 6, key.height, label, size, selected || pressed ? navy : ink);
     }
 
     private void AudioSettingsPanel(float x, float width)
@@ -110,8 +181,9 @@ public partial class LunarArena
         switch (page)
         {
             case Page.Graphics:
-                preferences.res = SettingChoice(0, 244, GameText.Resolution.Get(matchOptions.en), preferences.res, "1280 × 720", "1920 × 1080", "2560 × 1440", "3840 × 2160");
-                preferences.display = SettingChoice(1, 324, GameText.Display.Get(matchOptions.en), preferences.display, GameText.FullscreenWindowed.Get(matchOptions.en));
+                int resolution = SettingChoice(0, 244, GameText.Resolution.Get(matchOptions.en), displaySelection.Resolution, "1280 × 720", "1920 × 1080", "2560 × 1440", "3840 × 2160");
+                int displayMode = SettingChoice(1, 324, GameText.Display.Get(matchOptions.en), displaySelection.Mode, GameText.FullscreenWindowed.Get(matchOptions.en));
+                displaySelection.Select(resolution, displayMode);
                 preferences.quality = SettingChoice(2, 404, GameText.Quality.Get(matchOptions.en), preferences.quality, GameText.LowMediumHighUltra.Get(matchOptions.en));
                 preferences.shadows = SettingToggle(3, 484, GameText.Shadows.Get(matchOptions.en), preferences.shadows);
                 preferences.effects = SettingToggle(4, 564, GameText.ParticleEffects.Get(matchOptions.en), preferences.effects);
@@ -123,27 +195,7 @@ public partial class LunarArena
 
                 break;
             case Page.Keys:
-                string[] actions = GameText.ForwardReverseLeftRightFire.Get(matchOptions.en);
-                for (int j = 0; j < 2; j++)
-                    Text(349 + j * 272, 230, 207, 40, GameText.Player.Get(matchOptions.en) + (j + 1), 17, j == 0 ? cyan : PlayerTwo);
-                for (int i = 0; i < 5; i++)
-                {
-                    int y = 285 + i * 69;
-                    HighlightSetting(i, y, 2, 48);
-                    Left(x, y, 174, actions[i]);
-                    for (int j = 0; j < 2; j++)
-                    {
-                        int index = j * 5 + i;
-                        if (widgets.Button(349 + j * 272, y, 206, 48, bind == index ? "..." : KeyLabel(matchOptions.keys[index]), bind == index || Input.GetKey(matchOptions.keys[index]), 17))
-                            bind = index;
-                    }
-                }
-                if (bind >= 0) settingFocus = bind % 5;
-                SetCaption(actions[settingFocus], KeyLabel(matchOptions.keys[settingFocus]) + " / " + KeyLabel(matchOptions.keys[settingFocus + 5]));
-
-                if (widgets.Button(x, 708, w, 45, GameText.DefaultKeys.Get(matchOptions.en)))
-                    matchOptions.keys = new MatchOptions().keys;
-
+                ActionBindings();
                 break;
             case Page.Game:
                 matchOptions.hideTankNames = !SettingToggle(0, 244, GameText.TankPlayerName.Get(matchOptions.en), !matchOptions.hideTankNames);
@@ -170,10 +222,13 @@ public partial class LunarArena
                 if (widgets.Button(x, 355, w, 58, GameText.RestoreDefaults.Get(matchOptions.en), true))
                 {
                     preferences = new Preferences();
-                    matchOptions.health = matchOptions.bars = true;
-                    matchOptions.hideTankNames = false;
-                    matchOptions.en = MatchOptions.DefaultEnglish;
-                    matchOptions.keys = new MatchOptions().keys;
+                    displaySelection = new DisplaySelection(preferences);
+                    var defaults = new MatchOptions();
+                    matchOptions.health = defaults.health;
+                    matchOptions.bars = defaults.bars;
+                    matchOptions.hideTankNames = defaults.hideTankNames;
+                    matchOptions.en = defaults.en;
+                    matchOptions.keys = defaults.keys;
                     ApplySettings();
                     Open(Page.Graphics);
                 }
@@ -181,14 +236,22 @@ public partial class LunarArena
                 break;
         }
 
-        SettingsPreview();
+        if (page != Page.Keys) SettingsPreview();
+        if (bind >= 0)
+        {
+            if (widgets.Button(56, 828, 300, 48, LocalText("ESC   ZRUŠIT ZMĚNU", "ESC   CANCEL CHANGE")))
+                Back();
+            return;
+        }
         if (widgets.Button(1210, 827, 334, 57, GameText.ApplyBack.Get(matchOptions.en), true))
         {
             if (localCopy != null) localCopy.hideTankNames = matchOptions.hideTankNames;
             ApplySettings();
-            Save();
             if (mode == State.Paused)
+            {
+                Save();
                 Open(Page.Pause);
+            }
             else
                 MainMenu();
         }

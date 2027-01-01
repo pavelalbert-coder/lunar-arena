@@ -51,23 +51,19 @@ namespace Lunar.Interface
             return new Vector2(800 + x * scale, 450 - (z - eye.transform.position.z) * scale);
         }
 
-        internal void PanelName(float x, float y, float width, int size, string name, Color c)
-        {
-            if (nameStyle == null)
-                nameStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleLeft,
-                    padding = new RectOffset(), fontStyle = FontStyle.Bold, richText = false,
-                    clipping = TextClipping.Clip, wordWrap = false };
-            nameStyle.fontSize = size;
-            nameMeasure.text = name;
-            float pixels = nameStyle.CalcSize(nameMeasure).x;
-            if (pixels > width)
-                nameStyle.fontSize = Max(10, FloorToInt(size * width / pixels));
-            nameStyle.normal.textColor = c;
-            GUI.Label(new Rect(x, y, width, 27), nameMeasure, nameStyle);
-        }
+        internal void PanelName(float x, float y, float width, int size, string name, Color c) =>
+            FitText(x, y, width, 27, name, size, c, true, TextAnchor.MiddleLeft);
 
-        // Each slot has a stable place for the entire round, including eliminated tanks.
-        private static readonly string[] Timers = {"","1 s","2 s","3 s","4 s","5 s","6 s","7 s","8 s"};
+        // Reserve four slots on each side. Eliminated tanks keep their original slots.
+        internal const float CardPitch = 740f / 4;
+        internal static float ScoreCenter(int left, int right) =>
+            800 + (Max(0, left - 4) - Max(0, right - 4)) * CardPitch;
+
+        internal static float CardLeft(float center, int slot) =>
+            center + (slot < 0 ? -54 : 54) + slot * CardPitch + 4;
+
+        private int leftCount;
+        private float scoreCenter;
         private static readonly string[] ModelLabels = System.Array.ConvertAll(Duel.Names, n => n.ToUpperInvariant());
         private readonly string[] panelNames = new string[GameRules.MaxTanks];
         private readonly string[] tankNames = new string[GameRules.MaxTanks];
@@ -76,7 +72,6 @@ namespace Lunar.Interface
         private readonly Rect[] guns = new Rect[GameRules.MaxTanks];
         private readonly Vector2[] centres = new Vector2[GameRules.MaxTanks];
         private readonly GUIContent nameMeasure = new GUIContent();
-        private GUIStyle nameStyle;
         private string scoreText;
         private int oldA = -1, oldB = -1;
 
@@ -92,10 +87,12 @@ namespace Lunar.Interface
         {
             duel = round;
             matchOptions = options;
+            leftCount = 0;
             RoundLabel = GameText.Round.Get(matchOptions.en).ToUpperInvariant() + (match.Round+1) +
                          "/" + matchOptions.roundCount;
             foreach (var t in duel.tanks)
             {
+                if (t.side == 0) leftCount++;
                 plasma.Prepare(t.id,paintFor(t.id));
                 vehicles[t.id] = portraits.Mini(t.id, t.type, paintFor(t.id), options[t.id].Pattern);
                 grayVehicles[t.id] = portraits.GrayMini(t.id);
@@ -105,9 +102,10 @@ namespace Lunar.Interface
                 tankNames[t.id] = matchOptions.NameOf(t.id) ?? "";
                 panelNames[t.id] = tankNames[t.id].ToUpperInvariant();
             }
+            scoreCenter = ScoreCenter(leftCount, duel.tanks.Length - leftCount);
         }
 
-        private static void BonusIcon(float x, float y, int kind, float remaining, float radius, bool seconds)
+        private static void BonusIcon(float x, float y, int kind, float remaining, float radius)
         {
             Color c = kind == 0 ? green : kind == 1 ? HudBlue : HudAmber;
             var centre = new Vector2(x,y);
@@ -144,17 +142,14 @@ namespace Lunar.Interface
                     RectFill(bx-.14f*s, y-.91f*s, .28f*s, .44f*s, c);
                 }
             }
-            if (seconds && kind != 0)
-                Text(x+radius+2, y-11, radius < 16 ? 27 : 36, 22,
-                    Timers[Clamp(CeilToInt(remaining),1,8)], radius < 16 ? 13 : 17, paper);
         }
 
-        private void PlayerCard(Duel.Tank t, float x, float w)
+        private void PlayerCard(Duel.Tank t, float x)
         {
             bool alive = t.hp > 0;
             Color c = alive ? TeamLight(t.side) : OutLine;
-            bool narrow = w < 220;
-            float split = x + (narrow ? 56 : Min(105, w*.31f));
+            const float w = CardPitch - 8;
+            float split = x + 56;
             float left = split+8, right = x+w-9;
             NeonFrame(new Rect(x, 4, w, 81), c, 9, alive ? HudPanel : OutPanel);
             RectFill(x+3, 13, split-x-10, 63, new Color(c.r,c.g,c.b,.08f));
@@ -162,30 +157,25 @@ namespace Lunar.Interface
             Text(x+5, 6, 19, 18, TankIds[t.id], 15, c);
             GUI.DrawTexture(new Rect(x+3, 19, split-x-7, 45), alive ? vehicles[t.id] : grayVehicles[t.id], ScaleMode.ScaleToFit);
             GUI.color = Color.white;
-            Text(x+1, 62, split-x-6, 19, ModelLabels[t.type], narrow ? 10 : 12, c);
+            Text(x+1, 62, split-x-6, 19, ModelLabels[t.type], 10, c);
 
             bool repair = duel.pickup == t.id && duel.received == Duel.Bonus.Repair && duel.notice > 0;
             int count = alive ? (repair ? 1 : 0) + (t.boost > 0 ? 1 : 0) + (t.loader > 0 ? 1 : 0) : 0;
-            bool seconds = w >= 340;
-            float block = seconds ? 54 : narrow ? 17 : 23;
-            bool aboveTank = narrow && count > 0;
-            float start = aboveTank ? x+22 : right-count*block;
-            if (aboveTank && count == 3) { start = x+17; block = 13; }
-            PanelName(left, 6, (aboveTank ? right : start)-left, narrow ? 15 : 18, panelNames[t.id], alive ? paper : OutText);
+            float start = x + (count == 3 ? 17 : 22);
+            float radius = count == 3 ? 5 : 7;
+            PanelName(left, 6, right-left, 15, panelNames[t.id], alive ? paper : OutText);
             for (int k = 0; k < 3 && count > 0; k++)
             {
                 float f = k == 0 ? (repair ? duel.notice : 0) : k == 1 ? t.boost : t.loader;
                 if (f <= 0) continue;
-                float radius = seconds ? 11 : narrow ? 7 : 9;
-                if (aboveTank && count == 3) radius = 5;
-                BonusIcon(start+radius+2, aboveTank ? 14 : 19, k, f, radius, seconds);
-                start += block;
+                BonusIcon(start+radius+2, 14, k, f, radius);
+                start += 2*radius+3;
             }
 
             bool bot = t.id >= matchOptions.local;
-            float step = narrow ? 5 : 8;
+            const float step = 5;
             float bars = bot ? step*GameRules.RandomSkill+2 : 0;
-            PanelName(left-3, 28, right-left-bars, narrow ? 11 : 14, traits[t.id], alive ? dim : OutDim);
+            PanelName(left-3, 28, right-left-bars, 11, traits[t.id], alive ? dim : OutDim);
             if (bot)
                 for (int j = 0; j < GameRules.RandomSkill; j++)
                 {
@@ -203,16 +193,14 @@ namespace Lunar.Interface
             float width = right-left, mid = left+width*.43f;
             bool alive = t.hp > 0;
             bool pulse = alive && Time.unscaledTime - counter.Changed < .95f;
-            Color scoreColor = !alive ? OutText : !pulse ? paper : counter.Delta[0] == '-' ? HudLow : green;
+            Color scoreColor = !alive ? OutText : !pulse ? paper : counter.Delta < 0 ? HudLow : green;
             RectFill(left, 54, width, 1, alive ? slate : OutDivider);
             GUI.DrawTexture(new Rect(left, 60, 18, 18), alive ? targetIcon : grayStat);
             GUI.DrawTexture(new Rect(mid, 59, 19, 19), alive ? starIcon : grayStar);
-            int size = width < 120 ? 16 : 19;
+            const int size = 16;
             Text(left+21, 55, mid-left-21, 27, counter.Destroyed, size, alive ? paper : OutText, true, TextAnchor.MiddleLeft);
             int scoreSize = Min(size, FloorToInt((right-mid-21)*1.6f/counter.Score.Length));
             Text(mid+22, 55, right-mid-21, 27, counter.Score, scoreSize, scoreColor, true, TextAnchor.MiddleLeft);
-            if (pulse && width > 208)
-                Text(right-50, 55, 50, 27, counter.Delta, 14, scoreColor, true, TextAnchor.MiddleRight);
         }
 
         private readonly Texture2D targetIcon = StatIcon(false), starIcon = StatIcon(true);
@@ -244,34 +232,23 @@ namespace Lunar.Interface
             float top = (900-Screen.height/ui)*.5f;
             var saved = GUI.matrix;
             GUI.matrix = saved * Matrix4x4.Translate(new Vector3(0,top,0));
-            int count = duel.tanks.Length, teamA = 0;
-            foreach (var t in duel.tanks)
-                if (t.side == 0) teamA++;
-            // Keep the score centred even for an asymmetric seven-versus-one lobby.
-            int left = Clamp(teamA, Max(1, count-4), Min(4, count-1));
-            for (int i = 0; i < count; i++)
-            {
-                bool before = i < left;
-                int n = before ? left : count-left;
-                float step = Min(480, 740f/n);
-                float x = before ? 746-step*(left-i) : 854+step*(i-left);
-                PlayerCard(duel.tanks[i], x+4, step-8);
-            }
+            for (int i = 0; i < duel.tanks.Length; i++)
+                PlayerCard(duel.tanks[i], CardLeft(scoreCenter, i - leftCount));
             if (oldA != match.Score[0] || oldB != match.Score[1])
             {
                 oldA = match.Score[0];
                 oldB = match.Score[1];
                 scoreText = oldA + " : " + oldB;
             }
-            Text(748, 4, 104, 22, RoundLabel, 14, dim);
-            Text(748, 20, 104, 43, scoreText, oldA > 9 || oldB > 9 ? 25 : 32, paper);
+            Text(scoreCenter-52, 4, 104, 22, RoundLabel, 14, dim);
+            Text(scoreCenter-52, 20, 104, 43, scoreText, oldA > 9 || oldB > 9 ? 25 : 32, paper);
             int played = match.Winners.Count;
             int slots = matchOptions.roundCount;
             float stepSize = Min(18, 96f/slots);
             for (int i=0; i<slots; i++)
             {
                 int side = i < played ? match.Winners[i] : -1;
-                var centre = new Vector3(800+(i-(slots-1)*.5f)*stepSize,71,0);
+                var centre = new Vector3(scoreCenter+(i-(slots-1)*.5f)*stepSize,71,0);
                 GUI.matrix = saved * Matrix4x4.TRS(centre+Vector3.up*top,Quaternion.Euler(0,0,45),Vector3.one);
                 float r = stepSize*.25f;
                 RectFill(-r,-r,2*r,2*r,side < 0 ? dim : side == 2 ? paper : TeamLight(side));

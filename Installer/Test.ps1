@@ -1,5 +1,7 @@
-param([string]$Version, [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Prior)
+param([string]$Version, [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Prior,
+    [string]$PriorSetup, [string]$PriorSetupSha256)
 $ErrorActionPreference = 'Stop'
+if ([bool]$PriorSetup -ne [bool]$PriorSetupSha256) { throw 'Supply both prior Setup and published SHA-256' }
 . "$PSScriptRoot/Candidate.ps1"
 $Version = Get-LunarProjectVersion $Version
 . "$PSScriptRoot/ReleaseTools.ps1"
@@ -39,6 +41,10 @@ try {
     if ($termsReader.ReadToEnd() -cne (Get-LunarTerms)) { throw 'Installer terms mismatch' }
 } finally { $termsReader.Dispose() }
 $type = $assembly.GetType("Package",$true)
+if ($PriorSetup) {
+    . "$root/Tests/SetupUpgrade.ps1"
+    Test-LunarSetupUpgrade $assembly $PriorSetup $PriorSetupSha256 $tempRoot
+}
 function Invoke-SetupStep([string]$name,[object[]]$arguments) {
     $method = $type.GetMethod($name,[Reflection.BindingFlags]'Static,NonPublic')
     for ($i=0; $i -lt $arguments.Length; $i++) { $arguments[$i] = $arguments[$i].PSObject.BaseObject }
@@ -84,6 +90,8 @@ Assert-Setup ($files.Count -gt 100 -and !($files | Where-Object {$_.FullName -ne
 $marker = Join-Path $game 'test-user-data.txt'
 Set-Content -LiteralPath $marker -Value 'preserve'
 $plan = Get-SetupPlan $target 'Reinstall'
+$nested = Get-SetupPlan $game 'Reinstall'
+Assert-Setup ($nested.GetType().GetField('Root','Instance,NonPublic').GetValue($nested) -eq $target) 'Game resolves to the installation root'
 [IO.File]::WriteAllText("$game\LunarArena.exe",'damaged')
 $locked = [IO.File]::Open("$game\UnityPlayer.dll",'Open','Read','None')
 try {
@@ -91,7 +99,7 @@ try {
     try { Invoke-SetupStep 'Install' @($plan,$progress) } catch { $rejected=$true }
     Assert-Setup ($rejected -and [IO.File]::ReadAllText("$game\LunarArena.exe") -eq 'damaged') 'locked files'
 } finally { $locked.Dispose() }
-Invoke-SetupStep 'Install' @($plan,$progress)
+Invoke-SetupStep 'Install' @($nested,$progress)
 Assert-Setup ((Get-Item "$game\LunarArena.exe").Length -gt 50000) 'repair'
 Assert-Setup ((Get-FileHash -LiteralPath $uninstall).Hash -ceq $toolHash) 'uninstaller after repair'
 Assert-Setup ((Get-Content -LiteralPath "$game\LICENSES.txt" -Raw -Encoding utf8) -ceq (Get-LunarTerms)) 'installed terms'

@@ -10,10 +10,28 @@ using static UnityEngine.Mathf;
 public partial class LunarArena
 {
     private string address = "", password = "";
-    private int LocalSeats(float x, float y, float width)
+    // Keep the last destination together for retries, separate from the saved hosting port.
+    private string joinPort;
+    private LanWire.Listing selectedRoom;
+    private System.Collections.Generic.List<LanWire.Listing> sampleRooms;
+
+    private bool OneSeatLeft => page == Page.Join && selectedRoom?.OpenSeats == 1 &&
+        address == selectedRoom.ip && int.TryParse(joinPort, out int targetPort) && targetPort == selectedRoom.port;
+
+    private void SelectRoom(LanWire.Listing item)
+    {
+        if (item.OpenSeats == 0) return;
+        selectedRoom = item;
+        address = item.ip;
+        joinPort = item.port.ToString();
+        password = "";
+        Open(Page.Join);
+    }
+
+    private int LocalSeats(float x, float y, float width, int available = 2)
     {
         string label = GameText.LocalPlayers.Get(matchOptions.en);
-        if (CanStart(2)) return 1 + widgets.Row(x,y,width,label,seats-1,"1","2");
+        if (available >= 2 && CanStart(2)) return 1 + widgets.Row(x,y,width,label,seats-1,"1","2");
         Left(x,y,width*.45f,label,18);
         float start = x+width*.45f;
         Frame(start,y,54,44,cyan);
@@ -74,7 +92,7 @@ public partial class LunarArena
             Panel(330, 278, 940, 343);
             NetworkImage(2, new Rect(1284, 338, 222, 222));
             Text(345, 325, 910, 72, net.loading ? GameText.LoadingArena.Get(matchOptions.en) : net.queued ? GameText.WaitingForTheNextMatch.Get(matchOptions.en) : GameText.Connecting.Get(matchOptions.en), 32, cyan);
-            Text(350, 407, 900, 58, Server ? hostIP : address, 21, dim);
+            FitText(350, 407, 900, 58, Server ? hostIP : address, 21, dim);
             if (widgets.Button(600, 514, 400, 55, GameText.Disconnect.Get(matchOptions.en)))
                 ExitRoom();
             return;
@@ -89,9 +107,7 @@ public partial class LunarArena
                 password = "";
                 pageOffset = 0;
                 Open(new[]{Page.Host, Page.Browse, Page.IP}[i]);
-                return;
             }
-            Left(56, 754, 1450, GameText.OneOrTwoPlayersPerComputerUseATrustedLocalNetw.Get(matchOptions.en), 18, dim);
             return;
         }
 
@@ -107,26 +123,27 @@ public partial class LunarArena
             networkMode = widgets.Row(574, 225, 458, GameText.Mode.Get(matchOptions.en), networkMode, "PvP", "PvE");
             preferences.visible = Toggle(574, 303, 458, GameText.ListRoom.Get(matchOptions.en), preferences.visible);
             late = Toggle(574, 381, 458, GameText.LateJoin.Get(matchOptions.en), late);
+            HostNetworkSample();
             if (widgets.Button(574, 664, 458, 62, GameText.CreateRoom.Get(matchOptions.en), true))
                 StartLan(true);
         }
         else if (page == Page.IP || page == Page.Join)
         {
             address = widgets.InputBox(112, 264, 900, GameText.IpAddress.Get(matchOptions.en), address, 42);
-            preferences.port = widgets.InputBox(112, 338, 900, "TCP", preferences.port, 5);
+            joinPort = widgets.InputBox(112, 338, 900, "TCP", joinPort ?? preferences.port, 5);
             password = widgets.InputBox(112, 412, 900, GameText.Password.Get(matchOptions.en), password, 18, true);
-            seats = LocalSeats(112,486,900);
+            seats = LocalSeats(112,486,900,OneSeatLeft ? 1 : 2);
             if (widgets.Button(281, 645, 560, 60, GameText.Join.Get(matchOptions.en), true))
                 StartLan(false);
         }
         else if (page == Page.Browse)
         {
             Left(90, 178, 940, GameText.NetworkRooms.Get(matchOptions.en), 23, cyan);
-            if (radar == null || radar.found.Count == 0)
+            var list = radar?.found ?? sampleRooms;
+            if (list == null || list.Count == 0)
                 Text(82, 390, 958, 75, GameText.SearchingTheLan.Get(matchOptions.en), 24, dim);
             else
             {
-                var list = radar.found;
                 TableHeader(BrowseColumns,245,matchOptions.en ? BrowseEn : BrowseCs);
                 int pages = (list.Count + 5) / 6;
                 pageOffset = Clamp(pageOffset, 0, pages - 1);
@@ -134,18 +151,17 @@ public partial class LunarArena
                 {
                     var item = list[6 * pageOffset + j];
                     int y = 297 + j * 63;
-                    TableCell(BrowseColumns,0,y,item.name,20,paper);
-                    TableCell(BrowseColumns,1,y,item.ip + " : " + item.port,17,dim);
+                    TableCell(BrowseColumns,0,y,item.name,19,paper);
+                    TableCell(BrowseColumns,1,y,item.ip + ":" + item.port,18,dim);
                     TableCell(BrowseColumns,2,y,item.coop ? "PvE" : "PvP",18,paper);
-                    TableCell(BrowseColumns,3,y,item.count + " / " + item.cap,18,paper);
+                    TableCell(BrowseColumns,3,y,item.count + " / " + item.PlayerCapacity,18,paper);
                     TableCell(BrowseColumns,4,y,(item.locked ? GameText.Locked.Get(matchOptions.en) : "") +
                         (item.playing ? GameText.Playing.Get(matchOptions.en) : GameText.Lobby2.Get(matchOptions.en)),17,gold);
-                    if (widgets.Button(868, y, 166, 45, GameText.Join.Get(matchOptions.en)))
+                    if (item.OpenSeats == 0)
+                        DisabledButton(868, y, 166, 45, item.joinClosed ? LocalText("UZAVŘENO","CLOSED") : LocalText("PLNO","FULL"));
+                    else if (widgets.Button(868, y, 166, 45, GameText.Join.Get(matchOptions.en)))
                     {
-                        address = item.ip;
-                        preferences.port = item.port.ToString();
-                        password = "";
-                        Open(Page.Join);
+                        SelectRoom(item);
                         return;
                     }
                 }
@@ -162,7 +178,7 @@ public partial class LunarArena
             Text(70, 235, 982, 100, FailureText(), 26, paper);
             if (failedEndpoint != null)
             {
-                Text(70, 356, 982, 44, LocalText("Hostitel", "Host") + "   " + failedEndpoint, 22, cyan);
+                FitText(70, 356, 982, 44, LocalText("Hostitel", "Host") + "   " + failedEndpoint, 22, cyan);
                 Text(70, 412, 982, 44, failedAfterConnect
                     ? LocalText("TCP spojení navázáno", "TCP connection established")
                     : LocalText("TCP spojení nenavázáno", "TCP connection not established"), 20, gold);
@@ -190,13 +206,15 @@ public partial class LunarArena
         Left(1106, 596, 414, title, 23);
         if (page == Page.Host)
         {
+            if (Event.current.type == EventType.Repaint) RefreshLocalAddress();
             string modeName = networkMode == 0 ? GameText.PlayersVsPlayers.Get(matchOptions.en) : GameText.PlayersVsNpcs.Get(matchOptions.en);
             Left(1104, 630, 420, (networkMode == 0 ? "PvP" : "PvE") + " · " + modeName, 18, cyan, 30);
             string details = preferences.visible
-                ? LocalText("Hra je v seznamu. Kapacita zahrnuje i místní hráče. Heslo sděl spoluhráčům.",
-                    "Listed room. Local players count toward capacity. Share any password with your teammates.")
-                : LocalText("Skrytá hra. Sděl hráčům místní IP adresu, TCP port a případné heslo.",
-                    "Hidden room. Share your local IP address, TCP port and any password.");
+                ? LocalText("Místnost je v seznamu.", "The room is listed.")
+                : LocalText("Skrytá hra. Sděl hráčům IP a port.", "Hidden room. Share the IP and port.");
+            if (networkMode == 1) details += LocalText(" Jedno místo patří NPC.", " One seat is reserved for an NPC.");
+            if (multipleAddresses || localIp == null)
+                details += LocalText(" Ověř rozhraní v Nastavení → Síť.", " Check the adapter in Settings → Network.");
             if (late) details += " " + GameText.LateArrivalsWaitUntilTheLobbyReopens.Get(matchOptions.en);
             HelpParagraph(new Rect(1104, 665, 420, 102), details);
             return;
@@ -205,6 +223,8 @@ public partial class LunarArena
         {
             Page.Browse => LocalText("Chybí místnost? Zkus přímé připojení. Ověř stejnou síť a verzi hry. Pro hledání musí firewall na tomto PC povolit hře příchozí UDP 39771.",
                                      "Room missing? Try a direct connection. Check the network and game version. Discovery needs inbound UDP 39771 for the game on this PC."),
+            Page.Join when OneSeatLeft => LocalText("V místnosti zbývá jedno místo pro hráče. Adresa a port jsou ze seznamu. Pokud je třeba, doplň heslo.",
+                                                    "Only one player seat remains. The address and port come from the room list. Enter the password if required."),
             Page.Join => LocalText("Adresu a port jsme převzali ze seznamu. Zvol počet hráčů u této klávesnice a případně doplň heslo od hostitele.",
                                    "The room supplied its address and port. Select the number of local players and enter the password if required."),
             Page.Lost when failure == "discovery" => LocalText("Zkus přímé připojení. Zkontroluj dostupnost UDP 39771 na tomto PC.",
@@ -220,8 +240,8 @@ public partial class LunarArena
                 "Check the network, IP and port. A firewall may be blocking the connection. Check inbound TCP for the game on the host PC at the port shown."),
             Page.Lost => LocalText("Ověř u hostitele, že místnost stále existuje a má volná místa. Zkontroluj také adresu, port a případné heslo.",
                                    "Check with the host that the room is open and has space. Verify the address, port and password."),
-            _ => LocalText("Zadej místní IP adresu a TCP port hostitele. Hostitel je najde v Nastavení na kartě Síť. Heslo vyplň jen u zamčené místnosti.",
-                           "Enter the host’s local IP address and TCP port, shown under Settings in the Network tab. Only locked rooms need a password.")
+            _ => LocalText("Zadej IP adresu a TCP port z místnosti hostitele. Ověř, že adresa patří vaší společné síti. Heslo vyplň jen u zamčené místnosti.",
+                           "Enter the IP address and TCP port from the host’s lobby. Check that the address belongs to your shared network. Only locked rooms need a password.")
         };
         HelpParagraph(new Rect(1104, 642, 420, 120), hint);
     }
@@ -231,7 +251,7 @@ public partial class LunarArena
         var room = net.room;
         Panel(56, 202, 880, 595);
         Panel(952, 202, 592, 595);
-        Left(78, 211, 580, room.name + "    /    " + (room.coop ? "PvE" : "PvP"), 25, gold);
+        FitLeft(78, 211, 580, room.name + "    /    " + (room.coop ? "PvE" : "PvP"), 25, gold);
         Left(713, 211, 199, matchOptions.Count + " / " + room.cap, 21, cyan);
         TableHeader(LanColumns,268,matchOptions.en ? LanEn : LanCs);
         for (int i = 0; i < matchOptions.Count; i++)
@@ -279,7 +299,16 @@ public partial class LunarArena
                 NpcDetails(LanColumns[4], LanColumns[5], y+5, i);
         }
 
-        Left(975, 215, 400, (Server ? hostIP : address) + " : " + net.port, 19, cyan);
+        if (Server)
+        {
+            FitLeft(975, 209, 400, hostIP + ":" + net.port, 19, cyan, 28);
+            string source = hostInterface == null ? LocalText("Pouze tento počítač", "This PC only")
+                : hostHasMultipleAddresses ? LocalText("První IPv4", "First IPv4") + " · " + hostInterface
+                : hostInterface;
+            FitLeft(975, 237, 400, source, 16, hostInterface == null || hostHasMultipleAddresses ? gold : dim, 25);
+        }
+        else
+            FitLeft(975, 215, 400, address + ":" + net.port, 19, cyan);
         mapView.Draw(978, 268, 536);
         Text(1380, 215, 134, 44, matchOptions.PlanetName, 17, gold, true, TextAnchor.MiddleRight);
         if (Server && room.coop)
@@ -345,7 +374,7 @@ public partial class LunarArena
             foreach (var seat in room.people)
                 if (room.Pending(seat))
                 {
-                    Left(996 + 171 * (pos % 3), 689 + 27 * (pos / 3), 166, seat.name, 14, paper, 26);
+                    FitLeft(996 + 171 * (pos % 3), 689 + 27 * (pos / 3), 166, seat.name, 14, paper, 26);
                     pos++;
                 }
         }

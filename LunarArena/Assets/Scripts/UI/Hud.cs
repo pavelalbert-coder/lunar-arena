@@ -11,23 +11,43 @@ public partial class LunarArena
 
     private string KeyLabel(KeyCode k)
     {
-        switch (k)
+        // Printable Unity key codes map to ASCII. Keep the number row distinct from the keypad.
+        if ((int)k >= '!' && (int)k <= '~') return char.ToUpperInvariant((char)k).ToString();
+        if (k >= KeyCode.Keypad0 && k <= KeyCode.Keypad9)
+            return "Num " + ((int)k - (int)KeyCode.Keypad0);
+        return k switch
         {
-            case KeyCode.Space:
-                return GameText.Space.Get(matchOptions.en);
-            case KeyCode.RightControl:
-                return GameText.RightCtrl.Get(matchOptions.en);
-            case KeyCode.LeftArrow:
-                return "←";
-            case KeyCode.RightArrow:
-                return "→";
-            case KeyCode.UpArrow:
-                return "↑";
-            case KeyCode.DownArrow:
-                return "↓";
-            default:
-                return k.ToString().ToUpperInvariant();
-        }
+            KeyCode.Space => GameText.Space.Get(matchOptions.en),
+            KeyCode.LeftArrow => "←",
+            KeyCode.RightArrow => "→",
+            KeyCode.UpArrow => "↑",
+            KeyCode.DownArrow => "↓",
+            KeyCode.LeftControl => LocalText("Levý Ctrl", "Left Ctrl"),
+            KeyCode.RightControl => GameText.RightCtrl.Get(matchOptions.en),
+            KeyCode.LeftShift => LocalText("Levý Shift", "Left Shift"),
+            KeyCode.RightShift => LocalText("Pravý Shift", "Right Shift"),
+            KeyCode.LeftAlt => LocalText("Levý Alt", "Left Alt"),
+            KeyCode.RightAlt => LocalText("Pravý Alt", "Right Alt"),
+            KeyCode.LeftWindows => LocalText("Levý Win", "Left Win"),
+            KeyCode.RightWindows => LocalText("Pravý Win", "Right Win"),
+            KeyCode.LeftCommand => LocalText("Levý Cmd", "Left Cmd"),
+            KeyCode.RightCommand => LocalText("Pravý Cmd", "Right Cmd"),
+            KeyCode.KeypadPlus => "Num +",
+            KeyCode.KeypadMinus => "Num -",
+            KeyCode.KeypadMultiply => "Num *",
+            KeyCode.KeypadDivide => "Num /",
+            KeyCode.KeypadPeriod => "Num .",
+            KeyCode.KeypadEquals => "Num =",
+            KeyCode.KeypadEnter => "Num Enter",
+            KeyCode.Return => "Enter",
+            KeyCode.PageUp => "Page Up",
+            KeyCode.PageDown => "Page Down",
+            KeyCode.CapsLock => "Caps Lock",
+            KeyCode.Numlock => "Num Lock",
+            KeyCode.ScrollLock => "Scroll Lock",
+            KeyCode.Print => "Print Scr",
+            _ => k.ToString()
+        };
     }
 
     private void OnGUI()

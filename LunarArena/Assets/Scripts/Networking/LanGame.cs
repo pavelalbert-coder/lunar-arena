@@ -29,6 +29,8 @@ public partial class LunarArena
     private readonly MotionBuffer motion = new MotionBuffer();
     private bool oldRun, remotePause;
     private string failure = "", hostIP = "";
+    private string hostInterface;
+    private bool hostHasMultipleAddresses;
     private string failedEndpoint, failedLocal;
     private bool failedAfterConnect;
     private int pageOffset;
@@ -55,7 +57,7 @@ public partial class LunarArena
     private void Fail(string code)
     {
         bool guest = net != null && !net.Host && code != "listen";
-        failedEndpoint = guest ? address.Trim() + " : " + net.port : null;
+        failedEndpoint = guest ? address.Trim() + ":" + net.port : null;
         failedLocal = guest ? net.LocalAddress?.ToString() : null;
         failedAfterConnect = guest && net.TcpConnected;
         StopLan();
@@ -78,7 +80,7 @@ public partial class LunarArena
     private void StartLan(bool hosting)
     {
         if (!CanStart(seats)) return;
-        if (!int.TryParse(preferences.port, out int port) || port < 1 || port > 65535)
+        if (!int.TryParse(hosting ? preferences.port : joinPort, out int port) || port < 1 || port > 65535)
         {
             Toast(GameText.UsePort1To65535.Get(matchOptions.en));
             return;
@@ -97,11 +99,21 @@ public partial class LunarArena
             return;
         }
 
-        var ips = Addresses(preferences.adapter);
-        if (hosting && preferences.adapter != 0 && ips.Count == 0)
+        IPAddress bindAddress = IPAddress.Any;
+        if (hosting)
         {
-            Toast(GameText.AdapterUnavailable.Get(matchOptions.en));
-            return;
+            var ips = Addresses(preferences.adapter, out hostInterface);
+            if (preferences.adapter != 0)
+            {
+                if (ips.Count == 0)
+                {
+                    Toast(GameText.AdapterUnavailable.Get(matchOptions.en));
+                    return;
+                }
+                bindAddress = ips[0];
+            }
+            hostIP = ips.Count > 0 ? ips[0].ToString() : IPAddress.Loopback.ToString();
+            hostHasMultipleAddresses = preferences.adapter == 0 && ips.Count > 1;
         }
 
         radar?.Dispose();
@@ -129,8 +141,7 @@ public partial class LunarArena
         {
             if (hosting)
             {
-                hostIP = ips.Count > 0 ? ips[0].ToString() : "127.0.0.1";
-                net.Listen(preferences.adapter == 0 ? IPAddress.Any : ips[0], port, new LanRoom{name = preferences.room.Trim(), cap = capacity, coop = networkMode == 1, late = late}, preferences.visible, Now);
+                net.Listen(bindAddress, port, new LanRoom{name = preferences.room.Trim(), cap = capacity, coop = networkMode == 1, late = late}, preferences.visible, Now);
                 Lobby();
             }
             else
@@ -294,7 +305,7 @@ public partial class LunarArena
         if (a.owner == 0)
             LanRoom.Drive(duel, i, ReadKeys(a.slot), 0, dt);
         else
-            LanRoom.Drive(duel, i, net.Keys(a.owner), a.slot, dt);
+            LanRoom.Drive(duel, i, net.DriveKeys(a.owner, a.slot), a.slot, dt);
     }
 
     private void NetPause(bool value)
@@ -303,7 +314,7 @@ public partial class LunarArena
             return;
         mode = value ? State.Paused : State.Fight;
         Open(value ? Page.Pause : Page.Battle);
-        net.Send(Packet(Msg.Pause, w => w.Write(value)));
+        net.Pause(value);
     }
 
     private bool LanUpdate()
@@ -345,6 +356,12 @@ public partial class LunarArena
             Animate(Time.deltaTime);
             bool request = Server && net.skipRound == match.Round;
             net.skipRound = -1;
+            if (!Server && page == Page.Results)
+            {
+                if (Down(KeyCode.Escape)) Back();
+                else MenuInput();
+                return true;
+            }
             if (!Finished && Server && Down(KeyCode.Escape))
             {
                 HoldNetworkRound();

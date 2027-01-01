@@ -17,6 +17,7 @@ namespace Lunar.Simulation
     public partial class Duel
     {
         private const float Drag = 5;
+        private const float ContactGap = .00001f;
         // One uninterrupted slide has a shared budget across all chained blasts.
         private readonly struct ImpactProfile
         {
@@ -37,7 +38,7 @@ namespace Lunar.Simulation
             new ImpactProfile(3, 5)
         };
 
-        private ImpactProfile Impacts => Profiles[(int)field.physics];
+        private ImpactProfile Impacts => Profiles[(int)this.field.physics];
         private readonly List<ImpactBody> bodies = new List<ImpactBody>(80);
         private bool moving;
 
@@ -141,9 +142,10 @@ namespace Lunar.Simulation
                 }
 
                 // Stable ordering, including when several modules touch in a row.
+                bool contact = false;
                 for (int pass = 0; pass < 8; pass++)
                 {
-                    bool contact = false;
+                    contact = false;
                     for (int i = 0; i < bodies.Count; i++)
                     {
                         var a = bodies[i];
@@ -166,7 +168,31 @@ namespace Lunar.Simulation
                     if (Abs(b.pushX) + Abs(b.pushZ) + Abs(b.spin) < .085f) b.StopImpact();
                     moving |= b.Moving;
                 }
+                if (contact) ClearRestingTanks();
                 if (!moving) break;
+            }
+        }
+
+        // A chain can lose its velocity before the last overlap is resolved. Drive
+        // requires strict clearance even for a move parallel to a wall. Only relax
+        // resting tank positions, leaving the impulses and the modules unchanged.
+        private void ClearRestingTanks()
+        {
+            // Bound the work even when a tank is wedged between two fixed faces.
+            for (int pass = 0; pass < 48; pass++)
+            {
+                bool corrected = false;
+                foreach (var t in tanks)
+                {
+                    if (t.hp <= 0 || !t.displaced || t.Moving || t.inverseMass == 0) continue;
+                    foreach (var b in bodies)
+                    {
+                        if (t == b || Abs(t.x - b.x) > 2.84f || Abs(t.z - b.z) > 2.84f) continue;
+                        corrected |= Resolve(t, b, settleTank: true);
+                    }
+                    Bounds(t);
+                }
+                if (!corrected) break;
             }
         }
 
@@ -212,7 +238,7 @@ namespace Lunar.Simulation
         }
 
         // Tanks use the same circular footprint as Drive. Modules use oriented squares.
-        private static bool Resolve(ImpactBody a, ImpactBody b)
+        private static bool Resolve(ImpactBody a, ImpactBody b, bool settleTank = false)
         {
             float dx = b.x - a.x, dz = b.z - a.z;
             float nx, nz, depth;
@@ -240,10 +266,19 @@ namespace Lunar.Simulation
                 if (depth <= 0) return false;
                 nx = distance > 0 ? dx / distance : 1;
                 nz = distance > 0 ? dz / distance : 0;
+                if (settleTank)
+                {
+                    // Two resting tanks each take a turn correcting their side.
+                    bool shared = b is Tank && b.displaced && !b.Moving && b.inverseMass > 0;
+                    float shift = (depth + ContactGap) * (shared ? .5f : 1);
+                    a.x -= nx * shift;
+                    a.z -= nz * shift;
+                    return true;
+                }
             }
             float total = a.inverseMass + b.inverseMass;
             if (total <= 0) return false;
-            float share = (depth + .00001f) / total;
+            float share = (depth + ContactGap) / total;
             float speed = (a.pushX - b.pushX) * nx + (a.pushZ - b.pushZ) * nz;
             float impulse = 1.18f * Max(0, speed) / total;
             Separate(a, -nx, -nz, share, impulse);

@@ -11,6 +11,7 @@ using Microsoft.Win32;
 internal sealed class Plan
 {
     internal string Root, Game, BuildId;
+    internal bool SelectedGameFolder;
     internal bool CanRemove
     {
         get { return Root != Game && Previous == new Version(Release.Version) && BuildId == Release.BuildId; }
@@ -89,8 +90,73 @@ internal static class Package
     internal static string FromPicker(string parent)
     {
         if (HasGame(parent) || HasGame(Path.Combine(parent, "Game")) ||
+            File.Exists(Path.Combine(parent, "Uninstall.exe")) ||
+            ParentHasUninstaller(parent) ||
             String.Equals(Path.GetFileName(parent), Product, StringComparison.OrdinalIgnoreCase)) return parent;
         return Path.Combine(parent, Product);
+    }
+
+    private static bool ParentHasUninstaller(string path)
+    {
+        return String.Equals(Path.GetFileName(path), "Game", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(Path.GetDirectoryName(path), "Uninstall.exe"));
+    }
+
+    private static bool HasPortableLauncher(string path)
+    {
+        // The original 1.0.0 ZIP shipped command scripts instead of executable launchers.
+        return File.Exists(Path.Combine(path, "Launch-LAN.exe")) ||
+            File.Exists(Path.Combine(path, "Launch-Two-Windows.exe")) ||
+            File.Exists(Path.Combine(path, "Launch-LAN.cmd")) ||
+            File.Exists(Path.Combine(path, "Launch-Two-Windows.cmd"));
+    }
+
+    private static bool MatchesUninstaller(string file, Version version)
+    {
+        var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(file);
+        return version != null && info.CompanyName == "Lunar Arena Project" &&
+            info.ProductName == Product && info.FileDescription == "Lunar Arena Uninstaller" &&
+            (info.ProductVersion == version.ToString() || info.ProductVersion == Release.Version);
+    }
+
+    private static IOException Incomplete(string reason)
+    {
+        return new IOException(reason + "\nUse Setup in a new empty folder. Profiles, history and settings will be kept.");
+    }
+
+    // Keep removal available for an identified game even if a foreign tool blocks repair.
+    internal static bool HasToolConflict(Plan plan)
+    {
+        if (plan.Root == plan.Game) return false;
+        string file = Path.Combine(plan.Root, "Uninstall.exe");
+        EnsureLocalPath(plan.Root, file);
+        return Directory.Exists(file) || (File.Exists(file) && !MatchesUninstaller(file, plan.Previous));
+    }
+
+    private static void ResolveLayout(Plan plan)
+    {
+        string root = plan.Root;
+        if (!HasGame(root))
+        {
+            if (HasPortableLauncher(plan.Game))
+                throw new IOException("Select the portable folder containing LunarArena.exe directly.");
+            return;
+        }
+        if (HasGame(plan.Game))
+            throw new IOException("Multiple game folders found. Choose a separate empty folder.");
+        // A portable ZIP may also be extracted into a folder named Game. Never adopt
+        // its parent solely on the strength of the folder name or the player's ID.
+        if (ParentHasUninstaller(root))
+        {
+            string parent = Path.GetDirectoryName(root);
+            if (parent.Length < 4 || HasGame(parent) || HasPortableLauncher(root))
+                throw new IOException("Ambiguous game location. Choose a separate empty folder.");
+            EnsureLocalPath(parent, Path.Combine(parent, "Uninstall.exe"));
+            plan.Root = parent;
+            plan.Game = Path.Combine(parent, "Game");
+            plan.SelectedGameFolder = true;
+        }
+        else plan.Game = root;
     }
 
     internal static Plan Inspect(string path)
@@ -104,34 +170,54 @@ internal static class Package
         if (File.Exists(root)) throw new IOException("Choose a folder instead of a file.");
         var plan = new Plan { Root = root, Game = Path.Combine(root, "Game") };
         EnsureLocalPath(root, plan.Game);
-        if (!Directory.Exists(root) || Directory.GetFileSystemEntries(root).Length == 0) return plan;
-        if (HasGame(root)) plan.Game = root;
+        if (!Directory.Exists(root) || Directory.GetFileSystemEntries(root).Length == 0)
+        {
+            if (ParentHasUninstaller(root))
+                throw Incomplete("The Game folder is missing or empty. Check the installation folder.");
+            return plan;
+        }
+        ResolveLayout(plan);
         string data = Path.Combine(plan.Game, "LunarArena_Data");
         string info = Path.Combine(data, "app.info");
         string boot = Path.Combine(data, "boot.config");
         EnsureLocalPath(root, info);
         EnsureLocalPath(root, boot);
-        if (!File.Exists(info) || File.ReadAllText(info).Replace("\r","").Trim() != "Lunar Arena Project\nLunar Arena")
-            throw new IOException("Another application uses this folder. Choose a different one.");
+        if (!File.Exists(info))
+        {
+            if (HasGame(plan.Game) || File.Exists(Path.Combine(root, "Uninstall.exe")))
+                throw Incomplete("Cannot verify Lunar Arena. The app.info file is missing.");
+            throw new IOException("This folder contains other files. Choose a separate empty folder.");
+        }
+        if (File.ReadAllText(info).Replace("\r","").Trim() != "Lunar Arena Project\nLunar Arena")
+            throw Incomplete("The app.info file is damaged or belongs to another application.");
         string id = null;
         if (File.Exists(boot))
             foreach (var line in File.ReadLines(boot))
-                if (line.StartsWith("build-guid=")) id = line.Substring(11).Trim();
-        if (String.IsNullOrEmpty(id)) throw new IOException("Missing game build identity.");
+                if (line.StartsWith("build-guid=", StringComparison.Ordinal))
+                {
+                    if (id != null) throw Incomplete("Conflicting game identities in boot.config.");
+                    id = line.Substring(11).Trim();
+                }
+        if (String.IsNullOrEmpty(id)) throw Incomplete("Missing or incomplete boot.config. Cannot verify the game build.");
         plan.BuildId = id;
         Version version;
-        if (id != null && Catalog.TryGetValue(id, out version)) plan.Previous = version;
+        if (Catalog.TryGetValue(id, out version)) plan.Previous = version;
         else
         {
             using (var key = Registry.CurrentUser.OpenSubKey(Settings))
             {
-                if (key != null && String.Equals(root, key.GetValue("Path") as string, StringComparison.OrdinalIgnoreCase)
+                if (key != null && String.Equals(plan.Root, key.GetValue("Path") as string, StringComparison.OrdinalIgnoreCase)
                     && id == key.GetValue("Build") as string
                     && Version.TryParse(key.GetValue("Version") as string, out version)) plan.Previous = version;
             }
         }
         if (plan.Previous == null)
-            throw new IOException("This folder is not empty and the game version could not be verified. Choose another folder.");
+            throw Incomplete("Unknown game build. Check that you have the matching Setup.");
+        if (plan.SelectedGameFolder && !MatchesUninstaller(Path.Combine(plan.Root, "Uninstall.exe"), plan.Previous))
+            throw Incomplete("Cannot verify Uninstall.exe in the parent folder.");
+        if (plan.Root == plan.Game && String.Equals(Path.GetFileName(root), "Game", StringComparison.OrdinalIgnoreCase)
+            && !HasPortableLauncher(root))
+            throw new IOException("Select the installation folder above Game. For a portable copy, extract the full ZIP into an empty folder.");
         return plan;
     }
 
@@ -145,9 +231,9 @@ internal static class Package
 
     internal static void Install(Plan requested, Action<int> progress)
     {
-        var p = Inspect(requested.Root);
+        var p = Inspect(requested.SelectedGameFolder ? requested.Game : requested.Root);
         if (p.IsOlder) throw new IOException("A newer version is installed. Use its installer.");
-        if (requested.Previous != p.Previous || requested.Game != p.Game || requested.BuildId != p.BuildId)
+        if (requested.Root != p.Root || requested.Previous != p.Previous || requested.Game != p.Game || requested.BuildId != p.BuildId)
             throw new IOException("The folder contents changed. Check the selected location.");
         var disk = new DriveInfo(Path.GetPathRoot(p.Root));
         if (disk.AvailableFreeSpace < Release.Size + 10485760)
@@ -202,15 +288,7 @@ internal static class Package
                 if (p.Game != p.Root)
                 {
                     string dest = Path.Combine(p.Root, "Uninstall.exe");
-                    EnsureLocalPath(p.Root, dest);
-                    if (File.Exists(dest))
-                    {
-                        var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(dest);
-                        if (p.Previous == null || info.CompanyName != "Lunar Arena Project" ||
-                            info.FileDescription != "Lunar Arena Uninstaller" ||
-                            (info.ProductVersion != p.Previous.ToString() && info.ProductVersion != Release.Version))
-                            throw new IOException("An unrelated Uninstall.exe already exists in this folder.");
-                    }
+                    if (HasToolConflict(p)) throw Incomplete("Uninstall.exe does not match this installation.");
                     string staged = Path.Combine(stage, Guid.NewGuid().ToString("N"));
                     using (var input = Resource("Uninstall.exe"))
                     using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -292,8 +370,8 @@ internal static class Package
     // Only take files that still match this exact package. Never recursively delete the target.
     internal static bool Remove(Plan requested)
     {
-        var p = Inspect(requested.Root);
-        if (!p.CanRemove || !requested.CanRemove || p.Game != requested.Game)
+        var p = Inspect(requested.SelectedGameFolder ? requested.Game : requested.Root);
+        if (!p.CanRemove || !requested.CanRemove || p.Root != requested.Root || p.Game != requested.Game)
             throw new IOException("Use the matching installer for this installation.");
         using (var payload = Resource("game"))
             if (payload != null) VerifyPayload(payload);

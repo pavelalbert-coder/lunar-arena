@@ -136,7 +136,8 @@ public partial class LunarArena : MonoBehaviour
 
     private void OnApplicationQuit()
     {
-        Save();
+        // A confirmed exit already saved, or the player explicitly chose to discard changes.
+        if (!exitConfirmed) Save();
         StopLan();
     }
 

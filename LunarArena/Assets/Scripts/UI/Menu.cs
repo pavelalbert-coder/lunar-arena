@@ -84,6 +84,8 @@ public partial class LunarArena
     }
 
     private bool windowExit, exitConfirmed;
+    private bool simulateSaveFailure;
+    private string ExitWarning => simulateSaveFailure ? GameText.SaveFailed.Get(matchOptions.en) : saves.Warning(matchOptions.en);
 
     // Keep the underlying screen intact when Windows requests a close.
     private bool RequestWindowExit()
@@ -102,15 +104,57 @@ public partial class LunarArena
         widgets.ResetFocus();
     }
 
-    private void Quit()
+    private void Quit(bool discard = false)
     {
-        Save();
+        if (!discard)
+        {
+            Save();
+            if (ExitWarning != null)
+            {
+                widgets.ResetFocus();
+                return;
+            }
+        }
+        exitConfirmed = true;
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
 #else
-        exitConfirmed = true;
         Application.Quit();
 #endif
+    }
+
+    private void ExitDialog()
+    {
+        bool en = matchOptions.en;
+        string warning = ExitWarning;
+        bool failed = warning != null;
+        if (failed)
+        {
+            Panel(315, 295, 970, 310);
+            Text(345, 320, 910, 70, GameText.QuitGame.Get(en), 36, paper);
+            Text(345, 390, 910, 60, warning, 20, gold);
+        }
+        else
+        {
+            Panel(425, 295, 750, 310);
+            Text(460, 340, 680, 80, GameText.QuitGame.Get(en), 36, paper);
+        }
+
+        if (widgets.Button(failed ? 355 : 500, 475, 265, 60, GameText.Cancel.Get(en)))
+        {
+            if (windowExit) CancelWindowExit();
+            else Back();
+            return;
+        }
+        if (!failed)
+        {
+            if (widgets.Button(835, 475, 265, 60, GameText.Quit.Get(en), true)) Quit();
+            return;
+        }
+        if (!saves.ReadOnly && widgets.Button(640, 475, 250, 60, GameText.RetrySave.Get(en), true, 18))
+            Quit();
+        else if (widgets.Button(910, 475, 335, 60, GameText.QuitWithoutSaving.Get(en), false, 18))
+            Quit(discard: true);
     }
 
     private bool RoundButton(float y)
@@ -228,13 +272,22 @@ public partial class LunarArena
     {
         GUI.DrawTextureWithTexCoords(new Rect(56, 30, 192, 62), hero, new Rect(.032f, .796f, .32f, .166f));
         RectFill(278, 32, 3, 56, cyan);
-        Left(310, 27, 960, text.ToUpperInvariant(), 39, paper, 70);
+        FitLeft(310, 27, 960, text.ToUpperInvariant(), 39, paper, 70);
         RectFill(56, 812, 1488, 1, slate);
         if (page != Page.Local && page != Page.LAN && !(page == Page.Profiles && data.users.Count == 0)) BackButton();
     }
 
     private void BackButton()
     {
+        if (MenuNavigation.IsSettings(page) && page != Page.Defaults)
+        {
+            // Key capture has its own cancel button in place of Apply.
+            if (bind < 0)
+                Left(57, 830, 860, page == Page.Network && widgets.Editing
+                    ? LocalText("Esc použije zadané hodnoty a vrátí tě zpět.", "Esc applies the entered values and takes you back.")
+                    : LocalText("Esc použije změny a vrátí tě zpět.", "Esc applies changes and takes you back."), 18, dim);
+            return;
+        }
         if (widgets.Button(56, 828, 188, 48, GameText.EscBack.Get(matchOptions.en)))
         {
             Back();
@@ -271,17 +324,7 @@ public partial class LunarArena
                 RectFill(0,0,1600,112,navy);
         }
         if (windowExit || page == Page.Exit)
-        {
-            Panel(425, 295, 750, 310);
-            Text(460, 340, 680, 80, GameText.QuitGame.Get(matchOptions.en), 36, paper);
-            if (widgets.Button(500, 475, 265, 60, GameText.Cancel.Get(matchOptions.en)))
-            {
-                if (windowExit) CancelWindowExit();
-                else Back();
-            }
-            if (widgets.Button(835, 475, 265, 60, GameText.Quit.Get(matchOptions.en), true))
-                Quit();
-        }
+            ExitDialog();
         else if (Online && (mode == State.Paused || mode == State.End && page == Page.Round))
             NetworkOverlay();
         else
@@ -333,7 +376,7 @@ public partial class LunarArena
 
         // One persistent status, independent of temporary notifications.
         string warning = saves.Warning(matchOptions.en);
-        if (warning != null)
+        if (warning != null && !windowExit && page != Page.Exit)
         {
             RectFill(380, 0, 840, 30, navy);
             Text(380, 0, 840, 30, warning, 18, gold);

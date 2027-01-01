@@ -63,7 +63,7 @@ namespace Lunar.Diagnostics
             Debug.Log("UI check " + output.FullName);
             menuHost.Data = new Store();
             menuHost.Data.users.Add(new Profile { name = "Nova", model = 1 });
-            menuHost.Data.users.Add(new Profile { name = "Amanda", color = 4, model = 3, pattern = 1, icon = 6 });
+            menuHost.Data.users.Add(new Profile { name = "MoonWalker42", color = 4, model = 3, pattern = 1, icon = 6 });
             menuHost.Data.users.Add(new Profile { name = "Martin", color = 1, model = 4, icon = 3 });
             menuHost.Data.users.Add(new Profile { name = "Eva", color = 2, model = 2, icon = 5 });
             menuHost.Data.NormalizeSeats(matchHost.MatchOptions.names);
@@ -102,6 +102,7 @@ namespace Lunar.Diagnostics
             }
             Debug.Log("HOME CHECK OK");
             menuHost.Selected = (int)TankModel.Titan;
+            menuHost.ShowRoomExamples();
             matchHost.MatchOptions.model = new[]{3,4,0,1,2,3,4,0};
             foreach (Page screen in new[] { Page.Local, Page.LAN, Page.Host, Page.Browse, Page.IP,
                                             Page.Hangar, Page.Compare, Page.Profiles, Page.Stats, Page.TankStats, Page.History,
@@ -159,6 +160,30 @@ namespace Lunar.Diagnostics
                 yield return new WaitForSecondsRealtime(.35f);
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-" + screen + ".png"));
                 yield return new WaitForSecondsRealtime(.25f);
+                if (screen == Page.Keys)
+                {
+                    // Enter the first player's fire binding through the same buttons as keyboard navigation.
+                    int fire = MenuNavigation.Settings.Length + 4;
+                    var original = matchHost.MatchOptions.keys[4];
+                    menuHost.Widgets.Move(fire);
+                    menuHost.Widgets.Activate();
+                    yield return new WaitForSecondsRealtime(.25f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-KeysEdit.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
+                    menuHost.Back();
+                    if (menuHost.Page != Page.Keys || !menuHost.Widgets.IsFocused(fire) || matchHost.MatchOptions.keys[4] != original)
+                        throw new System.InvalidOperationException("Cancelling a binding changed the menu, focus or key");
+                    Debug.Log("BINDING CANCEL CHECK OK");
+                }
+                if (screen == Page.Browse)
+                {
+                    menuHost.SelectRoomExample();
+                    yield return new WaitForSecondsRealtime(.35f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Join.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
+                    menuHost.CheckRoomExample();
+                    Debug.Log("LAN BROWSER CHECK OK");
+                }
                 if (screen == Page.IP)
                 {
                     menuHost.ShowConnectionTimeout();
@@ -196,6 +221,7 @@ namespace Lunar.Diagnostics
                 {
                     matchHost.Mode = State.Paused;
                     menuHost.Open(Page.Pause);
+                    menuHost.CheckResultViews();
                     yield return new WaitForSecondsRealtime(.35f);
                     ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Pause.png"));
                     yield return new WaitForSecondsRealtime(.25f);
@@ -203,10 +229,22 @@ namespace Lunar.Diagnostics
                     yield return new WaitForSecondsRealtime(.35f);
                     ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-Exit.png"));
                     yield return new WaitForSecondsRealtime(.25f);
-                    bool prompted = menuHost.Page == Page.Exit;
-                    menuHost.Back();
-                    if (!prompted || menuHost.Page != Page.Pause || matchHost.Mode != State.Paused)
+                    if (menuHost.Page != Page.Exit) throw new System.InvalidOperationException("Exit prompt missing.");
+                    menuHost.SimulateSaveFailure = true;
+                    yield return new WaitForSecondsRealtime(.35f);
+                    ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(output.FullName, "Check-ExitSave.png"));
+                    yield return new WaitForSecondsRealtime(.25f);
+                    menuHost.Widgets.Move(1);
+                    menuHost.Widgets.Activate();
+                    yield return new WaitForSecondsRealtime(.15f);
+                    if (menuHost.Page != Page.Exit || !menuHost.Widgets.IsFocused(0))
+                        throw new System.InvalidOperationException("Save retry did not return to Cancel.");
+                    menuHost.Widgets.Activate();
+                    yield return new WaitForSecondsRealtime(.15f);
+                    menuHost.SimulateSaveFailure = false;
+                    if (menuHost.Page != Page.Pause || matchHost.Mode != State.Paused)
                         throw new System.InvalidOperationException("Exit cancellation did not return to pause.");
+                    Debug.Log("EXIT SAVE CHECK OK");
                     menuHost.Back();
                     var duel = battleView.Duel;
                     // Request a drop only in a live round. A pending bomb may still

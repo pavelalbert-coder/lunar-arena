@@ -226,17 +226,25 @@ internal sealed class Setup : Form
         try
         {
             selected = Package.Inspect(path.Text);
-            lan.Enabled = selected.Root != selected.Game && !selected.IsOlder;
+            bool conflict = Package.HasToolConflict(selected);
+            lan.Enabled = selected.Root != selected.Game && !selected.IsOlder && !conflict;
             if (!lan.Enabled) lan.Checked = false;
             remove.Visible = selected.CanRemove;
             primary.Text = selected.Action;
-            primary.Enabled = !selected.IsOlder;
+            primary.Enabled = !selected.IsOlder && !conflict;
             title.Text = selected.Previous == null ? "Where should we install Lunar Arena?" :
                 "Found Lunar Arena " + selected.Previous;
-            if (selected.Previous != null)
+            if (conflict)
+                message.Text = "Uninstall.exe does not match this installation. Setup will leave it in place.\n" +
+                    "Choose a new empty folder. Profiles, history and settings will be kept.";
+            else if (selected.Previous != null)
+            {
                 message.Text = selected.IsOlder ? "A newer version is installed. Setup cannot downgrade it." :
                     "Version " + selected.Previous + "  →  " + Release.Version +
                     "     •     Profiles, history and settings will be kept.\nClose the game before continuing.";
+                if (selected.SelectedGameFolder)
+                    message.Text += "\nSetup will use the installation folder above Game.";
+            }
             else
                 message.Text = "Space required: " + ((Release.Size + 1048575) / 1048576 + 10) +
                     " MB. Launch the game from this folder or the shortcut.";
@@ -244,6 +252,8 @@ internal sealed class Setup : Form
         catch (Exception ex)
         {
             selected = null;
+            remove.Visible = false;
+            lan.Checked = lan.Enabled = false;
             primary.Text = "Install";
             primary.Enabled = false;
             title.Text = "Choose a game folder";

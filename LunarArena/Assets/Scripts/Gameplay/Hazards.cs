@@ -41,8 +41,8 @@ namespace Lunar.Simulation
             return false;
         }
 
-        private int W => field.w;
-        private int H => field.h;
+        private int W => this.field.w;
+        private int H => this.field.h;
 
         private bool Special(float x, float z, float margin)
         {
@@ -265,14 +265,20 @@ namespace Lunar.Simulation
                 if (m.fuse < 0 && Occupied(m.x, m.z, 1.03f))
                     m.fuse = 0;
             }
+            DetonateDue(0);
+        }
 
+        private bool DetonateDue(float seconds)
+        {
+            int count = mines.Count;
             for (int n = mines.Count - 1; n >= 0; n--)
-                if (mines[n].fuse == 0)
+                if (mines[n].fuse >= 0 && mines[n].fuse <= seconds)
                 {
                     var m = mines[n];
                     mines.RemoveAt(n);
                     Detonate(m.x, m.z, m.source);
                 }
+            return mines.Count != count;
         }
 
         private void BombStep(float dt)
@@ -313,7 +319,7 @@ namespace Lunar.Simulation
             if (gate == null)
             {
                 gateClock -= dt;
-                if (gateClock > 0)
+                if (gateClock > 0 || ResolvingRound)
                     return;
                 gateClock = 1;
                 var sites = new List<int>();

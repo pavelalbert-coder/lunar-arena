@@ -453,6 +453,70 @@ class Tests
         Check(drops.wait == 7f, "initial delay with all supplies disabled");
     }
 
+    private static bool TravelAt(Field field, Duel.Shell shot, int hz)
+    {
+        float step = 24 * (1f / hz);
+        for (float left = shot.left; left > 0; left -= step)
+            if (field.Travel(shot, Math.Min(left, step), null)) return true;
+        return false;
+    }
+
+    private static void VerifyShellContacts()
+    {
+        foreach (var level in new[] {PhysicsLevel.Off, PhysicsLevel.Standard})
+        {
+            foreach (var kind in new[] {Steel, Concrete, Crate})
+            {
+                var f = new Field {physics = level};
+                f.Add(9, 4, kind); // x = 0..2, z = -1..1
+                foreach (float side in new[] {-1f, 1f})
+                {
+                    var alongZ = Shot(1 + side, -4, 0, 1, 6);
+                    var alongX = Shot(-3, side, 1, 0, 6);
+                    bool hitZ = f.Travel(alongZ, 6, null, out float distanceZ);
+                    bool hitX = f.Travel(alongX, 6, null, out float distanceX);
+                    bool correct = kind == Steel
+                        ? !hitX && !hitZ && alongX.dx < 0 && alongZ.dz < 0 && distanceX == 6 && distanceZ == 6
+                        : hitX && hitZ && distanceX == 3 && distanceZ == 3;
+                    var miss = Shot(1 + side * 1.001f, -4, 0, 1, 6);
+                    Check(correct && !f.Travel(miss, 6, null) && !miss.bounced, $"tangents and near miss {level} {kind} {side}");
+                }
+            }
+
+            var map = new Field {physics = level};
+            map.Add(9, 4, Steel);
+            float length = (float)Math.Sqrt(37);
+            foreach (int hz in new[] {120, 144})
+            {
+                var corner = Shot(3, 7, -1 / length, -6 / length, length + .5f);
+                Check(!TravelAt(map, corner, hz) && corner.dx > 0 && corner.dz > 0, $"steep corner {level} {hz} Hz");
+            }
+
+            map.Add(9, 5, Crate);
+            var shared = Shot(-3, -2, .7071068f, .7071068f, 5);
+            Check(map.Travel(shared, 5, null) && !shared.bounced && Math.Abs(shared.x) < .001f && Math.Abs(shared.z - 1) < .001f,
+                $"shared corner hits crate before steel reflection {level}");
+            if (map.dynamicPhysics)
+            {
+                map.At(9, 5).x += 2;
+                var cleared = Shot(-3, -2, .7071068f, .7071068f, 5);
+                Check(!map.Travel(cleared, 5, null) && cleared.dx < 0 && cleared.dz > 0, "a displaced crate clears the steel corner");
+            }
+
+            map.Add(7, 4, Concrete);
+            var rebound = Shot(-1, 0, 1, 0, 6);
+            Check(map.Travel(rebound, 6, null, out float distance) && rebound.bounced && distance == 3,
+                $"distance to concrete includes steel rebound {level}");
+        }
+
+        var arena = Field.Generate(27, 13);
+        arena.physics = PhysicsLevel.Standard;
+        var a = Shot(-22, 0, -.672673345f, .7399396f, 29.3985386f);
+        var b = Shot(a.x, a.z, a.dx, a.dz, a.left);
+        Check(TravelAt(arena, a, 120) == TravelAt(arena, b, 144) && a.bounced && b.bounced && a.dx == b.dx && a.dz == b.dz &&
+            Math.Abs(a.x - b.x) < .005f && Math.Abs(a.z - b.z) < .005f, "rim and corner ricochets agree at 120 and 144 Hz");
+    }
+
     private static void Main()
     {
         CheckInitialState();
@@ -462,6 +526,7 @@ class Tests
         VerifyEvents();
         VerifyBombs();
         VerifyTeams();
+        VerifyShellContacts();
         var d = New();
         for (int m = 0; m < 500; m++)
         {

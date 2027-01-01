@@ -9,8 +9,16 @@ public partial class LunarArena
     {
         private readonly LunarArena arena;
         internal Page Current { get; private set; } = Page.Home;
+        internal ResultView Result { get; private set; }
 
         internal ScreenFlow(LunarArena arena) => this.arena = arena;
+
+        private void SetPage(Page page)
+        {
+            Current = page;
+            Result = page == Page.Detail || page == Page.Roster || page == Page.Results || page == Page.Report
+                ? new ResultView(arena, page) : null;
+        }
 
         internal void Open(Page p)
         {
@@ -21,9 +29,9 @@ public partial class LunarArena
             if (arena.data.users.Count == 0 && p == Page.Home) p = Page.Profiles;
             if (p == Page.Profiles && !(Current == Page.Exit && arena.data.users.Count == 0 && arena.draft != null)) arena.BeginProfiles();
             if (Current == Page.Audio && p != Current) arena.sound.StopPreview();
-            arena.settingFocus = p switch { Page.Graphics => 2, Page.Keys => 4, Page.Network => 2, _ => 0 };
+            arena.settingFocus = p == Page.Graphics || p == Page.Network ? 2 : 0;
             if (p != Page.Profiles) arena.profileFromRoom = false;
-            Current = p;
+            SetPage(p);
             arena.selectedMode = p == Page.Local && !arena.CanStart(2) ? 1 : 0;
             arena.widgets.ResetFocus();
             arena.bind = -1;
@@ -58,7 +66,7 @@ public partial class LunarArena
             if (arena.matchOptions.local > 0) arena.ApplyProfiles();
             arena.Save();
             arena.Begin();
-            Current = arena.matchOptions.local == 0 ? Page.Watch : Page.Battle;
+            SetPage(arena.matchOptions.local == 0 ? Page.Watch : Page.Battle);
             arena.widgets.CancelActivation();
         }
 
@@ -67,7 +75,7 @@ public partial class LunarArena
             if (!arena.Finished)
             {
                 arena.NextRound();
-                Current = arena.matchOptions.local == 0 ? Page.Watch : Page.Battle;
+                SetPage(arena.matchOptions.local == 0 ? Page.Watch : Page.Battle);
                 arena.mapView.Invalidate();
             }
             else
@@ -93,7 +101,11 @@ public partial class LunarArena
 
             if (arena.Online && arena.mode == State.End)
             {
-                arena.NetworkContinue();
+                // Guests can review the last round without changing the shared match state.
+                if (Current == Page.Results && !arena.Server)
+                    Open(Page.Round);
+                else
+                    arena.NetworkContinue();
                 return;
             }
 

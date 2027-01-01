@@ -63,6 +63,11 @@ namespace Lunar.Diagnostics
         bool ModeAvailable(bool network, int i);
         void Open(Page target);
         void ShowConnectionTimeout();
+        bool SimulateSaveFailure { set; }
+        void ShowRoomExamples();
+        void SelectRoomExample();
+        void CheckRoomExample();
+        void CheckResultViews();
         void SaveDraft();
         void SelectProfile(int id);
         void UpdateMapPhoto();

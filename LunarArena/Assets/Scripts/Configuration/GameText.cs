@@ -25,7 +25,6 @@ namespace Lunar.Settings
         internal static readonly Translation<string> Adapter = new Translation<string>("Síťové rozhraní", "Adapter");
         internal static readonly Translation<string> AdapterUnavailable = new Translation<string>("Rozhraní není dostupné.", "Adapter unavailable.");
         internal static readonly Translation<string[]> BotPersonalities = new Translation<string[]>("Agresor|Odstřelovač|Taktik|Lovec|Predátor|Vyvážený|Alkoholik|Vlastizrádce|Sebevrah|Strašpytel|Spáč|Sběratel|Zmatkář|Náhodná".Split('|'), "Aggressor|Sniper|Tactician|Hunter|Predator|Balanced|Drunk|Traitor|Reckless|Coward|Sleeper|Collector|Scatterbrain|Random".Split('|'));
-        internal static readonly Translation<string> All = new Translation<string>("Všechny", "All");
         internal static readonly Translation<string> AllPlayersAreReady = new Translation<string>("Všichni hráči jsou připraveni.", "All players are ready.");
         internal static readonly Translation<string> ApplyBack = new Translation<string>("POUŽÍT A ZPĚT", "APPLY & BACK");
         internal static readonly Translation<string> ApplyToAll = new Translation<string>("POUŽÍT NA VŠECHNY", "APPLY TO ALL");
@@ -73,7 +72,7 @@ namespace Lunar.Settings
         internal static readonly Translation<string[]> HealthDamageSpeedReload = new Translation<string[]>("Životy|Síla střely|Rychlost|Přebíjení".Split('|'), "Health|Damage|Speed|Reload".Split('|'));
         internal static readonly Translation<string> TankPlayerName = new Translation<string>("Jméno hráče", "Player name");
         internal static readonly Translation<string> TankHealth = new Translation<string>("Životy", "Health");
-        internal static readonly Translation<string> HoldSeveralControlsTogetherDetectedKeysLightUp = new Translation<string>("Stiskni současně ovládací klávesy. Rozpoznané klávesy se rozsvítí.", "Hold several controls together. Detected keys light up.");
+        internal static readonly Translation<string> HoldSeveralControlsTogetherDetectedKeysLightUp = new Translation<string>("Zkus podržet více kláves najednou.", "Try holding several keys at once.");
         internal static readonly Translation<string> Host = new Translation<string>("Hostitel", "Host");
         internal static readonly Translation<string> HostAssignsTeams = new Translation<string>("Týmy určuje hostitel.", "Host assigns teams.");
         internal static readonly Translation<string> Human = new Translation<string>("Hráč", "Human");
@@ -134,8 +133,6 @@ namespace Lunar.Settings
         internal static readonly Translation<string> NotReady = new Translation<string>("ZRUŠIT PŘIPRAVENOST", "NOT READY");
         internal static readonly Translation<string> NpcCount = new Translation<string>("Počet NPC", "NPC count");
         internal static readonly Translation<string> NpcTactics = new Translation<string>("TAKTIKA NPC", "NPC TACTICS");
-        internal static readonly Translation<string> OneOrTwoPlayersPerComputerUseATrustedLocalNetw = new Translation<string>("Jeden nebo dva hráči na každém počítači. Použij důvěryhodnou místní síť.", "One or two players per computer. Use a trusted local network.");
-        internal static readonly Translation<string> Opponent = new Translation<string>("Soupeř", "Opponent");
         internal static readonly Translation<string> Out = new Translation<string>("Vyřazen", "Out");
         internal static readonly Translation<string> ParticleEffects = new Translation<string>("Částicové efekty", "Particle effects");
         internal static readonly Translation<string> Password = new Translation<string>("Heslo", "Password");
@@ -154,11 +151,12 @@ namespace Lunar.Settings
         internal static readonly Translation<string> PlayersVsNpcs2 = new Translation<string>("Hráči proti NPC", "Players vs NPCs");
         internal static readonly Translation<string> PlayersVsPlayers = new Translation<string>("Hráči proti hráčům", "Players vs players");
         internal static readonly Translation<string> Playing = new Translation<string>("V boji", "Playing");
-        internal static readonly Translation<string> Portals = new Translation<string>("Teleporty", "Portals");
         internal static readonly Translation<string> Quality = new Translation<string>("Kvalita", "Quality");
         internal static readonly Translation<string[]> HomeTitles = new Translation<string[]>("LOKÁLNÍ HRA|SÍŤOVÁ HRA|SIMULACE|HANGÁR|PROFILY HRÁČŮ|STATISTIKY|NASTAVENÍ|UKONČIT HRU".Split('|'), "LOCAL PLAY|NETWORK PLAY|SIMULATION|HANGAR|PROFILES|STATISTICS|SETTINGS|QUIT GAME".Split('|'));
         internal static readonly Translation<string> Quit = new Translation<string>("UKONČIT", "QUIT");
         internal static readonly Translation<string> QuitGame = new Translation<string>("UKONČIT HRU?", "QUIT GAME?");
+        internal static readonly Translation<string> RetrySave = new Translation<string>("ULOŽIT A UKONČIT", "RETRY AND QUIT");
+        internal static readonly Translation<string> QuitWithoutSaving = new Translation<string>("UKONČIT BEZ ULOŽENÍ", "QUIT WITHOUT SAVING");
         internal static readonly Translation<string> Random = new Translation<string>("Náhodný", "Random");
         internal static readonly Translation<string> Ready = new Translation<string>("Připraven", "Ready");
         internal static readonly Translation<string> Ready2 = new Translation<string>("POTVRDIT PŘIPRAVENOST", "READY");
@@ -173,7 +171,7 @@ namespace Lunar.Settings
         internal static readonly Translation<string> Results2 = new Translation<string>("Výsledky", "Results");
         internal static readonly Translation<string> Resume = new Translation<string>("POKRAČOVAT", "RESUME");
         internal static readonly Translation<string[]> ResumeRosterMatchStatsSettingsRestartMatchLobb = new Translation<string[]>("Pokračovat|Přehled hráčů|Statistiky zápasu|Nastavení|Restartovat zápas|Herní místnost|Hlavní menu|Ukončit hru".Split('|'), "Resume|Roster|Match stats|Settings|Restart match|Lobby|Main menu|Quit".Split('|'));
-        internal static readonly Translation<string> RightCtrl = new Translation<string>("PRAVÝ CTRL", "RIGHT CTRL");
+        internal static readonly Translation<string> RightCtrl = new Translation<string>("Pravý Ctrl", "Right Ctrl");
         internal static readonly Translation<string[]> BotDifficulties = new Translation<string[]>("Kadet|Junior|Voják|Veterán|Elita|Legenda|Náhodná".Split('|'), "Cadet|Junior|Soldier|Veteran|Elite|Legend|Random".Split('|'));
         internal static readonly Translation<string> RoomName = new Translation<string>("Název místnosti", "Room name");
         internal static readonly Translation<string> Roster = new Translation<string>("Přehled hráčů", "Roster");
@@ -183,10 +181,8 @@ namespace Lunar.Settings
         internal static readonly Translation<string[]> PhysicsLevels = new Translation<string[]>(
             "Bez fyziky|Jednoduchá|Standardní|Silná|Chaos".Split('|'),
             "Off|Simple|Standard|Strong|Chaos".Split('|'));
-        internal static readonly Translation<string> Save = new Translation<string>("ULOŽIT", "SAVE");
         internal static readonly Translation<string[]> ScoutGeneralPurposeHeavy = new Translation<string[]>("PRŮZKUMNÝ|UNIVERZÁLNÍ|TĚŽKÝ|ULTRALEHKÝ|SUPERTĚŽKÝ".Split('|'), "SCOUT|GENERAL PURPOSE|HEAVY|ULTRALIGHT|SUPERHEAVY".Split('|'));
         internal static readonly Translation<string> SearchingTheLan = new Translation<string>("Vyhledávám místnosti v LAN…", "Searching the LAN…");
-        internal static readonly Translation<string> Select = new Translation<string>("VÝBĚR", "SELECT");
         internal static readonly Translation<string> Series = new Translation<string>("Série", "Series");
         internal static readonly Translation<string> Settings = new Translation<string>("Nastavení", "Settings");
         internal static readonly Translation<string> Shadows = new Translation<string>("Stíny", "Shadows");
@@ -194,7 +190,7 @@ namespace Lunar.Settings
         internal static readonly Translation<string> Simulation2 = new Translation<string>("SIMULACE", "SIMULATION");
         internal static readonly Translation<string> SimulationReport = new Translation<string>("Vyhodnocení simulace", "Simulation report");
         internal static readonly Translation<string> Size = new Translation<string>("Velikost", "Size");
-        internal static readonly Translation<string> Space = new Translation<string>("MEZERNÍK", "SPACE");
+        internal static readonly Translation<string> Space = new Translation<string>("Mezerník", "Space");
         internal static readonly Translation<string[]> StandardStripesDigital = new Translation<string[]>("Základní|Pruhy|Digitální".Split('|'), "Standard|Stripes|Digital".Split('|'));
         internal static readonly Translation<string> StartMatch = new Translation<string>("ZAHÁJIT ZÁPAS", "START MATCH");
         internal static readonly Translation<string> StartSimulation = new Translation<string>("SPUSTIT SIMULACI", "START SIMULATION");

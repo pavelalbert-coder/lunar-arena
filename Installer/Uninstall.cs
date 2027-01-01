@@ -29,7 +29,7 @@ internal sealed class UninstallDialog : Form
         {
             string exe = Application.ExecutablePath;
             var target = Package.Inspect(Path.GetDirectoryName(exe));
-            if (!target.CanRemove || !String.Equals(Path.GetFileName(exe), "Uninstall.exe", StringComparison.OrdinalIgnoreCase))
+            if (!target.CanRemove || !String.Equals(exe, Path.Combine(target.Root, "Uninstall.exe"), StringComparison.OrdinalIgnoreCase))
                 throw new IOException("Run Uninstall.exe from the matching Lunar Arena installation.");
             Package.EnsureLocalPath(target.Root, exe);
             Environment.CurrentDirectory = Environment.SystemDirectory;

@@ -13,4 +13,6 @@ foreach ($script in 'source_check.py','test_source_check.py') {
     if ($LASTEXITCODE -ne 0) { throw "$script failed" }
 }
 & "$PSScriptRoot/Modules.ps1"
+# Check the headless source inventory even on machines without Unity.
+$null = & "$PSScriptRoot/SimulationSources.ps1" -Assets "$project/Assets"
 if ($Full) { & "$PSScriptRoot/Run.ps1" -Data $Data -Stress }

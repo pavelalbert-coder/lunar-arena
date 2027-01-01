@@ -38,7 +38,7 @@ public partial class LunarArena
             RectFill(68,y,4,64,paints[p.color]);
             if (active) Frame(68,y,284,64,cyan);
             GUI.DrawTexture(new Rect(83,y+12,40,40), shop.emblems.Texture(p.icon));
-            Left(136,y+4,209,p.name,p.name.Length > 9 ? 16 : 20,active ? cyan : paper,30);
+            FitLeft(136,y+4,209,p.name,20,active ? cyan : paper,30);
             Left(136,y+32,205,LocalText("Zápasy","Matches")+"   "+p.stats.Totals(0).matches,15,dim,25);
             if (widgets.Button(68,y,284,64,"",false,18,true))
             {
@@ -57,7 +57,7 @@ public partial class LunarArena
         var owner = data.users[statsUser];
         var stats = owner.stats;
         Panel(386,189,1158,601);
-        Left(414,207,410,owner.name,28,cyan,50);
+        FitLeft(414,207,410,owner.name,28,cyan,50);
         for (int i=0; i<3; i++)
         {
             string item = i == 0 ? LocalText("Vše","All") : i == 1 ? LocalText("Proti hráčům","Vs players") : LocalText("Proti NPC","Vs NPCs");
@@ -186,7 +186,7 @@ public partial class LunarArena
             if (widgets.Button(414,y,1102,45,"",false,18,true)) historySelection = j;
         }
         var game = historyRows[historySelection];
-        Left(414,614,1102,game.date+"    /    "+Duel.Names[game.model]+"    /    "+LocalText("Tým ","Team ")+(game.side == 0 ? "A" : "B")+
+        FitLeft(414,614,1102,game.date+"    /    "+Duel.Names[game.model]+"    /    "+LocalText("Tým ","Team ")+(game.side == 0 ? "A" : "B")+
             "    /    "+LocalText("Počet kol  ","Rounds  ")+(game.rounds > 0 ? game.rounds.ToString() : "—"),17,cyan);
         Metric(414,666,209,LocalText("Zničeno","Kills"),game.kills.ToString(),paper);
         Metric(637,666,209,LocalText("Úmrtí","Deaths"),game.deaths.ToString(),paper);

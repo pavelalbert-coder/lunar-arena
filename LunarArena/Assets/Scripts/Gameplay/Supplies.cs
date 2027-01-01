@@ -16,6 +16,7 @@ namespace Lunar.Simulation
         {
             public Bonus kind;
             public const float FallTime = 3;
+            internal const float PickupRadius = 1.15f;
             public float x, z, eta = FallTime, life = 16;
         }
 
@@ -53,7 +54,8 @@ namespace Lunar.Simulation
 
         public void StartSupplies() => wait = 7 * SupplyInterval();
 
-        private void Supplies(float dt)
+        // Active effects still expire while the last explosions resolve.
+        private void TickBonuses(float dt)
         {
             notice = Max(0, notice - dt);
             foreach (var t in tanks)
@@ -61,7 +63,36 @@ namespace Lunar.Simulation
                 t.boost = Max(0, t.boost - dt);
                 t.loader = Max(0, t.loader - dt);
             }
+        }
 
+        private bool OpenLanding(float x, float z) =>
+            !Special(x, z, 1.1f) && !field.Mud(x, z) && field.Clear(x, z, .94f);
+
+        // A module may slide or rotate over the beacon during the fall. Keep the
+        // original drop and choose the nearest legal centre without another draw.
+        private bool Land(Drop drop)
+        {
+            if (OpenLanding(drop.x, drop.z)) return true;
+
+            float best = float.PositiveInfinity, targetX = drop.x, targetZ = drop.z;
+            for (int i = 1; i < W - 1; i++)
+                for (int j = 1; j < H - 1; j++)
+                {
+                    float x = 2 * i - W + 1, z = 2 * j - H + 1;
+                    float distance = Delta(drop.x, drop.z, x, z);
+                    if (distance >= best || !OpenLanding(x, z)) continue;
+                    best = distance;
+                    targetX = x;
+                    targetZ = z;
+                }
+            if (float.IsPositiveInfinity(best)) return false;
+            drop.x = targetX;
+            drop.z = targetZ;
+            return true;
+        }
+
+        private void Supplies(float dt)
+        {
             if (supply == null)
             {
                 wait -= dt;
@@ -75,7 +106,7 @@ namespace Lunar.Simulation
                     for (int j = 1; j < field.h - 1; j++)
                     {
                         float x = 2 * i - field.w + 1, z = 2 * j - field.h + 1;
-                        if (Special(x, z, 1.1f) || (field.dynamicPhysics ? field.Mud(x, z) : field.At(i, j) != null) || !field.Clear(x, z, .94f))
+                        if ((!field.dynamicPhysics && field.At(i, j) != null) || !OpenLanding(x, z))
                             continue;
                         double a = 999, b = 999;
                         foreach (var u in tanks)
@@ -121,10 +152,16 @@ namespace Lunar.Simulation
                 d.eta = Max(0, d.eta - dt);
                 if (d.eta > 0)
                     return;
+                if (!Land(d))
+                {
+                    supply = null;
+                    wait = 1;
+                    return;
+                }
                 effect?.Invoke("land", d.x, d.z, (int)d.kind);
             }
 
-            float closest = 1.15f * 1.15f;
+            float closest = Drop.PickupRadius * Drop.PickupRadius;
             int id = -1;
             for (int i = 0; i < tanks.Length; i++)
             {

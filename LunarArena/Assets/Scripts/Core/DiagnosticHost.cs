@@ -73,11 +73,72 @@ public partial class LunarArena
         public void HoldNetworkRound() => game.HoldNetworkRound();
         public void NetworkContinue() => game.NetworkContinue();
         public void Open(Page target) => game.Open(target);
+        public bool SimulateSaveFailure { set => game.simulateSaveFailure = value; }
+        public void ShowRoomExamples()
+        {
+            // Only synthetic endpoints in captures. Do not query or advertise on the local network.
+            game.lastAdapter = game.preferences.adapter;
+            game.nextScan = float.PositiveInfinity;
+            game.localIp = "192.0.2.10";
+            game.interfaceName = "Ethernet";
+            game.multipleAddresses = true;
+            game.sampleRooms = new System.Collections.Generic.List<Listing>
+            {
+                new Listing { name = "Tycho", ip = "192.0.2.1", port = 8888, count = 2, cap = 4, coop = true },
+                new Listing { name = "Europa", ip = "192.0.2.2", port = 7777, count = 1, cap = 2, coop = true },
+                new Listing { name = "Lunar Command 01", ip = "198.51.100.253", port = 65535, count = 4, cap = 8, playing = true, joinClosed = true },
+                new Listing { name = "Lunar Command 02", ip = "198.51.100.254", port = 58077, count = 2, cap = 6, playing = true, locked = true }
+            };
+        }
+
+        public void SelectRoomExample()
+        {
+            game.SelectRoom(game.sampleRooms[1]);
+            game.SelectRoom(game.sampleRooms[2]);
+            if (game.page != Page.Browse) throw new System.InvalidOperationException("Unavailable room selected");
+            game.seats = 2;
+            game.SelectRoom(game.sampleRooms[0]);
+        }
+
+        public void CheckRoomExample()
+        {
+            if (game.page != Page.Join || game.joinPort != "8888" || game.seats != 1)
+                throw new System.InvalidOperationException("Incorrect room endpoint or seat count");
+            game.joinPort = "8889";
+            game.Back();
+            if (game.page != Page.Browse || game.preferences.port != GameRules.DefaultPort)
+                throw new System.InvalidOperationException("Joining changed host preferences");
+            game.sampleRooms = null;
+            game.selectedRoom = null;
+            game.address = "";
+            game.joinPort = null;
+        }
+
+        public void CheckResultViews()
+        {
+            if (game.page != Page.Pause) throw new System.InvalidOperationException("Expected pause menu");
+            game.Open(Page.Detail);
+            var first = game.screens.Result;
+            game.Back();
+            if (first?.Scores == null || game.page != Page.Pause || game.screens.Result != null)
+                throw new System.InvalidOperationException("Paused score table lifetime");
+            game.Open(Page.Roster);
+            var roster = game.screens.Result;
+            if (roster?.Observers?.Length != game.duel.tanks.Length || roster.Scores != null)
+                throw new System.InvalidOperationException("Unexpected roster data");
+            game.Back();
+            game.Open(Page.Detail);
+            if (game.screens.Result?.Scores == null || game.screens.Result.Scores == first.Scores)
+                throw new System.InvalidOperationException("Reused scores after reopening");
+            game.Back();
+            UnityEngine.Debug.Log("RESULT VIEWS CHECK OK");
+        }
+
         public void ShowConnectionTimeout()
         {
             // Documentation address only. The screenshot must never contact a host.
             game.failure = "timeout";
-            game.failedEndpoint = "192.0.2.1 : 7777";
+            game.failedEndpoint = "192.0.2.1:7777";
             game.failedLocal = null;
             game.failedAfterConnect = false;
             game.Open(Page.Lost);

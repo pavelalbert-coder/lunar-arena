@@ -21,7 +21,7 @@ internal static class LanFirewall
             "try { exit (Invoke-LunarRules '" + mode + "' $game '" + address + "') } catch { exit 10 }\"";
     }
 
-    private static int Run(string mode, Plan plan, IPAddress address)
+    private static int Run(string mode, Plan plan, IPAddress address, Func<ProcessStartInfo, int> execute)
     {
         string game = Path.Combine(plan.Game, "LunarArena.exe");
         Package.EnsureLocalPath(plan.Root, game);
@@ -31,6 +31,7 @@ internal static class LanFirewall
             UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden
         };
         if (mode != "Check") start.Verb = "runas";
+        if (execute != null) return execute(start);
         using (var process = Process.Start(start))
         {
             process.WaitForExit();
@@ -38,27 +39,31 @@ internal static class LanFirewall
         }
     }
 
-    internal static string Add(Plan plan, IPAddress address)
+    internal static string Add(Plan plan, IPAddress address, Func<ProcessStartInfo, int> execute = null)
     {
         try
         {
-            switch (Run("Add", plan, address))
+            switch (Run("Add", plan, address, execute))
             {
                 case 0: return "LAN rules configured for the selected network.";
                 case 2: return "Existing firewall blocks may override the LAN rules. Check Windows Firewall.";
-                case 3: return "Setup rules already exist for a different network or are disabled. Check Windows Firewall.";
+                case 3: return "Existing LAN rules are disabled or do not match the selected network. No rules changed. Check Windows Firewall.";
             }
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            if (ex.NativeErrorCode == 1223) return "LAN permission declined. You can still play locally.";
         }
         catch (Exception) { }
         return "LAN setup canceled or unavailable. You can still play locally.";
     }
 
-    internal static bool Remove(Plan plan)
+    internal static bool Remove(Plan plan, Func<ProcessStartInfo, int> execute = null)
     {
         try
         {
-            int check = Run("Check", plan, null);
-            return check == 0 || (check == 4 && Run("Remove", plan, null) == 0);
+            int check = Run("Check", plan, null, execute);
+            return check == 0 || (check == 4 && Run("Remove", plan, null, execute) == 0);
         }
         catch (Exception) { return false; }
     }

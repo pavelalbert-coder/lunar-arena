@@ -37,8 +37,7 @@ namespace Lunar.Interface
         Results,
         Exit,
         Waiting,
-        Lost,
-        Spectator
+        Lost
     }
 
     internal static class MenuNavigation

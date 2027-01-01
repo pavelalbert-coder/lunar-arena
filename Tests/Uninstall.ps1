@@ -1,5 +1,7 @@
-# Exercise the installer code on four synthetic files without building Setup or launching the game.
+# Exercise the installer with a small synthetic payload and an in-memory registry.
+param([string]$PriorSetup, [string]$PriorSetupSha256)
 $ErrorActionPreference = 'Stop'
+if ([bool]$PriorSetup -ne [bool]$PriorSetupSha256) { throw 'Supply both prior Setup and published SHA-256' }
 . "$PSScriptRoot/Workspace.ps1"
 . "$PSScriptRoot/../Installer/ReleaseTools.ps1"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -17,7 +19,8 @@ try {
     $payload = "$work\game.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($src, $payload)
     $size = (Get-ChildItem -LiteralPath $src -Recurse -File | Measure-Object Length -Sum).Sum
-    [IO.File]::WriteAllText("$work/Builds.txt", 'test 1.2.3')
+    $catalog = [IO.File]::ReadAllText("$installer/Builds.txt").TrimEnd()
+    [IO.File]::WriteAllText("$work/Builds.txt", $catalog + [Environment]::NewLine + 'test 1.2.3')
     Write-LunarSetupMetadata $work '1.2.3' 'test' (Get-FileHash $payload).Hash $size
     $tool = New-LunarUninstaller $work '1.2.3' $payload
     $compiler = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
@@ -30,6 +33,11 @@ try {
     if ($LASTEXITCODE) { throw 'Removal test compilation failed' }
     & "$work\Probe.exe" $work
     if ($LASTEXITCODE) { throw 'Removal tests failed' }
+    if ($PriorSetup) {
+        . "$PSScriptRoot/SetupUpgrade.ps1"
+        $candidate = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$work/Probe.exe"))
+        Test-LunarSetupUpgrade $candidate $PriorSetup $PriorSetupSha256 $parent
+    }
     $folder = [IO.Directory]::CreateDirectory("$work/Lunar & " + [char]0x03A9).FullName
     [IO.Compression.ZipFile]::ExtractToDirectory($payload, "$folder/Game")
     & $compiler "/out:$folder\Uninstall.exe" '/define:REMOVAL_TEST;UNINSTALLER' @common

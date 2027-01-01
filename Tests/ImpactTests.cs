@@ -78,9 +78,69 @@ static class ImpactTests
         Check(true, "Navigation and collision clearance agree with exhaustive checks");
     }
 
+    // Reproduce a stacked contact using only normal controls on a generated map.
+    // The Orion reverses its aim next to two modules, or the other player
+    // shoots with both tanks against the rim.
+    static bool CanLeaveContact(int seed, PhysicsLevel level, bool rim = false)
+    {
+        const float dt = 1f / 120;
+        var field = Field.Generate(seed, 9, rim ? 0 : 2, 0, false);
+        field.physics = level;
+        field.initialMines = 0;
+        field.drops = field.gates = field.bombs = false;
+        var game = new Duel(1,1,field,specs,seed);
+        game.StartEvents(seed);
+        game.StartSupplies();
+        var a = game.tanks[0];
+        var b = game.tanks[1];
+        int stop = rim ? 1200 : 1440;
+        for (int step=0; step<stop; step++)
+        {
+            int turn = !rim && step >= 840 && step < 984 ? 1 : 0;
+            game.Drive(0, step < 720 ? 1 : 0, turn, !rim && step == 1080, dt);
+            game.Drive(1, rim && step < 360 ? -1 : 0, 0, rim && step == 840, dt);
+            game.Tick(dt);
+        }
+
+        float radius = .86f * a.spec.size;
+        float dx = b.x - a.x, dz = b.z - a.z;
+        bool clear = field.Clear(a.x, a.z, radius) && dx*dx + dz*dz >= 4*radius*radius;
+        float start = a.z;
+        // Turn 90 degrees to face along the obstacle and hold forward for two seconds.
+        for (int step=0; step<72+240; step++)
+        {
+            game.Drive(0, step < 72 ? 0 : 1, step < 72 ? (rim ? -1 : 1) : 0, false, dt);
+            game.Drive(1, 0, 0, false, dt);
+            game.Tick(dt);
+        }
+        // Seed 12794 has a second wall only 0.17 units along the lane.
+        bool passed = clear && a.z - start > .1f && a.fired + b.fired == 1;
+        if (!passed) Console.WriteLine($"Contact seed {seed} clear={clear} travel={a.z-start}");
+        return passed;
+    }
+
+    static void CheckContactChains()
+    {
+        bool free = CanLeaveContact(10818, PhysicsLevel.Standard);
+        free &= CanLeaveContact(10600, PhysicsLevel.Simple);
+        free &= CanLeaveContact(10818, PhysicsLevel.Strong);
+        free &= CanLeaveContact(12794, PhysicsLevel.Chaos);
+        free &= CanLeaveContact(10426, PhysicsLevel.Chaos, true);
+        Check(free, "tank escapes stacked contacts along a free lane");
+
+        var game = Game();
+        game.field.Add(9,4,Field.Kind.Steel);
+        var tank = game.tanks[0];
+        tank.x = -1;
+        tank.angle = (float)PI / 2;
+        for (int step=0; step<240; step++) game.Drive(0,1,0,false,1f/120);
+        Check(tank.x <= -.86f*tank.spec.size && tank.x > -1, "steel blocks forward drive");
+    }
+
     static void Main()
     {
         VerifyClearance();
+        CheckContactChains();
         float[] caps = {0, 3, 6, 8, 10};
         float previous = -1;
         foreach (PhysicsLevel level in Enum.GetValues(typeof(PhysicsLevel)))

@@ -1,12 +1,9 @@
-using Lunar.Matches;
 using Lunar.Interface;
+using Lunar.Matches;
 using Lunar.Profiles;
 using Lunar.Settings;
-using Lunar.Simulation;
 using static Lunar.Interface.ArenaUi;
 using UnityEngine;
-using System.Collections.Generic;
-using static UnityEngine.Mathf;
 
 public partial class LunarArena
 {
@@ -34,12 +31,9 @@ public partial class LunarArena
         }
     }
 
-    private MatchLog Snapshot(bool live) =>
-        match.Snapshot(duel, matchOptions, live, System.DateTime.Now.ToString("dd.MM.yyyy  HH:mm"));
-
     private void Record()
     {
-        var game = Snapshot(false);
+        var game = match.Snapshot(duel, matchOptions, false, System.DateTime.Now.ToString("dd.MM.yyyy  HH:mm"));
         var owners = Online ? localCopy.names : matchOptions.names;
         for (int i = 0; i < Here; i++)
             data.Record(owners[i], game, MyTank(i), Online);
@@ -47,6 +41,28 @@ public partial class LunarArena
     }
 
     private bool orders;
+
+    // Paused and completed matches do not advance while the table is open.
+    private sealed class ResultView
+    {
+        internal readonly string Header, Series;
+        internal readonly Scoreboard Scores;
+        internal readonly string[][] Observers;
+
+        internal ResultView(LunarArena arena, Page page)
+        {
+            var options = arena.matchOptions;
+            var match = arena.match;
+            string planet = options.PlanetName;
+            Header = (string.IsNullOrEmpty(planet) ? "TYCHO" : planet) + "    /    A   " + match.Score[0] + " : " + match.Score[1] + "   B";
+            if (page == Page.Roster || page == Page.Report)
+                Observers = arena.ObserverRows(page == Page.Roster);
+            if (page == Page.Report)
+                Series = GameText.Series.Get(options.en) + "   " + arena.series[0] + " : " + arena.series[1];
+            if (page != Page.Roster)
+                Scores = new Scoreboard(match.Snapshot(arena.duel, options, page == Page.Detail, null), options.en);
+        }
+    }
 
     private void RoundBoard()
     {
@@ -109,13 +125,13 @@ public partial class LunarArena
             return;
         }
 
-        MatchLog match = Snapshot(mode == State.Paused);
+        var view = screens.Result;
         Title(page == Page.Roster ? GameText.Roster.Get(matchOptions.en) : page == Page.Report ? GameText.SimulationReport.Get(matchOptions.en) : GameText.Results2.Get(matchOptions.en));
         Panel(56, 143, 1488, 636);
-        Left(86, 166, 1350, (string.IsNullOrEmpty(match.planet) ? "TYCHO" : match.planet) + "    /    A   " + match.a + " : " + match.b + "   B", 27, gold);
+        Left(86, 166, 1350, view.Header, 27, gold);
         if (page == Page.Roster)
         {
-            ObserverTable(true);
+            ObserverTable(view.Observers);
             return;
         }
 
@@ -123,25 +139,13 @@ public partial class LunarArena
         {
             if (widgets.Button(1118, 164, 376, 46, orders ? GameText.Results.Get(matchOptions.en) : GameText.NpcTactics.Get(matchOptions.en)))
                 orders = !orders;
-            Left(756, 166, 320, GameText.Series.Get(matchOptions.en) + "   " + series[0] + " : " + series[1], 19, dim);
+            Left(756, 166, 320, view.Series, 19, dim);
         }
 
         if (page == Page.Report && orders)
-            ObserverTable(false);
-        else if (match.points != null && match.rebounds != null)
-            Scoreboard.DrawFinal(match, matchOptions.en);
+            ObserverTable(view.Observers);
         else
-        {
-            string[] heads = GameText.PlayerTeamTankKillsDamageAccuracyDeaths.Get(matchOptions.en);
-            for (int j = 0; j < 7; j++)
-                Left(86 + j * 205, 224, 198, heads[j], 17, dim);
-            for (int i = 0; i < match.names.Length; i++)
-            {
-                var cells = new[]{match.names[i], match.sides[i] == 0 ? "A" : "B", Duel.Names[match.models[i]], match.kills[i].ToString(), match.damage[i].ToString(), Ratio(match.hits[i], match.shots[i]), match.deaths[i].ToString()};
-                for (int j = 0; j < 7; j++)
-                    Left(86 + j * 205, 284 + 58 * i, 198, cells[j], 19, j == 1 ? cyan : paper);
-            }
-        }
+            view.Scores.Draw();
 
         if (Online)
         {
@@ -151,8 +155,16 @@ public partial class LunarArena
                     net.Return();
             }
             else
-                Left(490, 830, 1030, matchOptions.en ? "Waiting for host to return everyone to the lobby" :
-                     "Po návratu hostitele se všichni vrátíte do místnosti", 20, cyan);
+            {
+                if (Time.unscaledTime >= statusUntil)
+                    Left(280, 830, 900, matchOptions.en ? "Waiting for the host to return everyone to the lobby" :
+                         "Čeká se, až hostitel vrátí všechny do místnosti", 20, cyan);
+                if (widgets.Button(1200, 828, 344, 52, GameText.Disconnect.Get(matchOptions.en)))
+                {
+                    ExitRoom();
+                    GUIUtility.ExitGUI();
+                }
+            }
             return;
         }
 

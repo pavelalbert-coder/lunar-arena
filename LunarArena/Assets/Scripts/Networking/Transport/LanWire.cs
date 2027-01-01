@@ -156,7 +156,7 @@ namespace Lunar.Transport
             public bool loaded, closing, dead;
             public bool VersionMismatch { get; private set; }
             public byte[] challenge;
-            public int inputBits;
+            internal readonly DriveInput controls = new DriveInput();
             public Link(Socket s, float now)
             {
                 socket = s;
@@ -223,13 +223,13 @@ namespace Lunar.Transport
                     Dispose();
             }
 
-            public void Pump(float now, Action<Link, Msg, BinaryReader> receive)
+            public void Pump(float now, Action<Link, Msg, BinaryReader> receive, float loadingUntil = 0)
             {
                 if (dead)
                     return;
                 try
                 {
-                    if (now - last > 10)
+                    if (now - last > 10 && now > loadingUntil)
                     {
                         Dispose();
                         return;
@@ -309,7 +309,9 @@ namespace Lunar.Transport
         {
             public string name, ip;
             public int count, cap, port;
-            public bool locked, coop, playing;
+            public bool locked, coop, playing, joinClosed;
+            public int PlayerCapacity => LanRoom.HumanLimit(cap, coop);
+            public int OpenSeats => joinClosed ? 0 : Math.Max(0, PlayerCapacity - count);
             public float seen;
         }
 
@@ -346,6 +348,8 @@ namespace Lunar.Transport
                     w.Write(l.locked);
                     w.Write(l.coop);
                     w.Write(l.playing);
+                    // Older browsers read through playing and ignore optional trailing data.
+                    if (l.joinClosed) w.Write(true);
                 }
 
                 );
@@ -372,6 +376,8 @@ namespace Lunar.Transport
                             if (r.ReadInt32() != n || r.ReadInt32() != Version || r.ReadByte() != (byte)Msg.Room)
                                 continue;
                             var v = new Listing{ip = ((IPEndPoint)ep).Address.ToString(), name = r.Label(16), count = r.Number(8), cap = r.Number(8, 2), port = r.Number(65535, 1), locked = r.ReadBoolean(), coop = r.ReadBoolean(), playing = r.ReadBoolean(), seen = now};
+                            if (v.count > v.PlayerCapacity) continue;
+                            if (v.playing && r.BaseStream.Position < n) v.joinClosed = r.ReadBoolean();
                             int k = found.FindIndex(a => a.ip == v.ip && a.port == v.port);
                             if (k >= 0)
                                 found[k] = v;

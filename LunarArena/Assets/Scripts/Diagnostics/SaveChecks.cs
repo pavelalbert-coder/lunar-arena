@@ -12,6 +12,42 @@ namespace Lunar.Diagnostics
 {
     internal sealed partial class ArenaDiagnostics
     {
+        private static bool CheckRepeatedSave(string dir)
+        {
+            int writes = 0, errors = 0;
+            bool diskFull = false;
+            using var repo = new SaveRepository(dir, 3, _ => errors++, () =>
+            {
+                writes++;
+                if (diskFull) throw new IOException("Simulated disk full", unchecked((int)0x80070070));
+            });
+            var options = repo.LoadMatch();
+            var preferences = repo.LoadPreferences();
+            var profiles = repo.LoadProfiles();
+            string path = Path.Combine(dir, "player-3.json");
+            void Save() => repo.Save(options, null, null, preferences, profiles);
+
+            Save();
+            Save();
+            if (writes != 1 || repo.WriteFailed) return false;
+            string original = File.ReadAllText(path);
+            preferences.room = "New room";
+            diskFull = true;
+            Save();
+            Save();
+            if (writes != 3 || errors != 1 || !repo.WriteFailed || File.ReadAllText(path) != original ||
+                Directory.GetFiles(dir, "*.tmp").Length != 0) return false;
+            diskFull = false;
+            Save();
+            Save();
+            if (writes != 4 || repo.WriteFailed || !File.ReadAllText(path).Contains("New room")) return false;
+            File.Delete(path);
+            Save();
+            if (writes != 5 || !File.Exists(path)) return false;
+            Debug.Log("SAVE DEDUPLICATION AND DISK FULL CHECK OK");
+            return true;
+        }
+
         // Deny replacement of an existing save, then retry after releasing the handle.
         private static bool CheckLockedSave(string dir, string path)
         {
@@ -59,8 +95,16 @@ namespace Lunar.Diagnostics
             string missingRoundCount = json.Replace("\"roundCount\":9,", "");
             if (missingRoundCount == json) return false;
             File.WriteAllText(path, missingRoundCount);
-            using (var older = new SaveRepository(dir, 1))
+            bool failMigration = true;
+            using (var older = new SaveRepository(dir, 1, beforeFlush: () =>
             {
+                if (failMigration) throw new IOException("Simulated migration failure");
+            }))
+            {
+                older.Save(older.LoadMatch(), null, null, older.LoadPreferences(), older.LoadProfiles());
+                if (!older.WriteFailed || File.ReadAllText(path) != missingRoundCount ||
+                    Directory.GetFiles(dir, "*.bak").Length != backups) return false;
+                failMigration = false;
                 older.Save(older.LoadMatch(), null, null, older.LoadPreferences(), older.LoadProfiles());
                 if (older.WriteFailed || !Array.Exists(Directory.GetFiles(dir, "*.bak"),
                     backup => File.ReadAllText(backup) == missingRoundCount)) return false;

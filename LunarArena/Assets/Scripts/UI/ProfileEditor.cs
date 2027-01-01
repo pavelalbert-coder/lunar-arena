@@ -172,8 +172,7 @@ public partial class LunarArena
         HudStyle.NeonFrame(new Rect(x+20, 144, 64, 70), accent, 9);
         Text(x+20, 144, 64, 70, (seat+1).ToString(), 38, accent);
         Left(x+102, 122, 224, LocalText("HRÁČ ", "PLAYER ") + (seat+1), 16, accent, 26);
-        string title = p.name;
-        Left(x+102, 147, 205, title, title.Length > 9 ? 22 : 29, paper, 42);
+        FitLeft(x+102, 147, 162, p.name, 29, paper, 42);
         Left(x+102, 193, 205, Duel.Names[p.model], 18, dim, 31);
         GUI.DrawTexture(new Rect(x+524, 123, 156, 108), portraits.Mini(seat,p.model,paints[p.color],p.pattern), ScaleMode.ScaleToFit);
         int k = TankInput.Offset(seat);
@@ -184,11 +183,11 @@ public partial class LunarArena
             float v = j == 0 ? 123 : 161;
             string key = KeyLabel(keys[k+j]);
             Frame(u, v, 36, 34, accent);
-            Text(u, v, 36, 34, key, key.Length > 2 ? 10 : 18, paper);
+            FitText(u, v, 36, 34, key, key.Length > 2 ? 10 : 18, paper);
         }
         Text(x+390, 161, 24, 34, "+", 20, dim);
         Frame(x+417, 161, 108, 34, accent);
-        Text(x+417, 161, 108, 34, KeyLabel(keys[k+4]), 14, paper);
+        FitText(x+417, 161, 108, 34, KeyLabel(keys[k+4]), 14, paper);
         if (id >= 0 && widgets.Button(x+13, 119, 249, 118, "", false, 18, true)) SwitchProfile(id);
     }
 
@@ -221,7 +220,7 @@ public partial class LunarArena
                 Text(82, y+8, 30, 30, (seat+1).ToString(), 18, SeatColor(seat));
             }
             else Text(82, y+8, 30, 30, "—", 16, dim);
-            Left(124, y, 179, p.name, p.name.Length > 9 ? 15 : 19);
+            FitLeft(124, y, 179, p.name, 19);
             GUI.DrawTexture(new Rect(310,y+6,34,34),shop.emblems.Texture(p.icon));
             RectFill(352,y+10,4,26,paints[p.color]);
             if (widgets.Button(68,y,296,46,"",false,18,true)) SwitchProfile(i);

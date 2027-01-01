@@ -23,23 +23,6 @@ namespace Lunar.Profiles
         public int[] points, rebounds;
         public string[] names;
         public int[] sides, models, kills, damage, shots, hits, deaths;
-
-        public bool PrepareForDisplay()
-        {
-            int count = names?.Length ?? 0;
-            if (count < 2 || count > GameRules.MaxTanks || humans < 0 || humans > count ||
-                sides == null || sides.Length < count || models == null || models.Length < count ||
-                kills == null || kills.Length < count || damage == null || damage.Length < count ||
-                shots == null || shots.Length < count || hits == null || hits.Length < count ||
-                deaths == null || deaths.Length < count) return false;
-            for (int i = 0; i < count; i++)
-                if (models[i] < 0 || models[i] >= GameRules.ModelCount || sides[i] < 0 || sides[i] > 1)
-                    return false;
-            // Use the compact table when points and rebound totals are unavailable.
-            if (points == null || rebounds == null || points.Length == 0 || rebounds.Length == 0)
-                points = rebounds = null;
-            return points == null || (points.Length >= count && rebounds.Length >= count);
-        }
     }
 
     [System.Serializable]

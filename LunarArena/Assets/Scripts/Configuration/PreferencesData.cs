@@ -1,9 +1,35 @@
 using Lunar.Simulation;
 namespace Lunar.Settings
 {
+    // A LAN window starts at 720p. Only an explicit change to a control updates its saved value.
+    internal sealed class DisplaySelection
+    {
+        private readonly Preferences saved;
+        internal int Resolution { get; private set; }
+        internal int Mode { get; private set; }
+        internal int Width => Resolution switch { 0 => 1280, 2 => 2560, 3 => 3840, _ => 1920 };
+        internal int Height => Width * 9 / 16;
+
+        internal DisplaySelection(Preferences saved, bool lanWindow = false)
+        {
+            this.saved = saved;
+            Resolution = lanWindow ? 0 : saved.res;
+            Mode = lanWindow ? 1 : saved.display;
+        }
+
+        internal void Select(int resolution, int mode)
+        {
+            if (resolution != Resolution) saved.res = Resolution = resolution;
+            if (mode != Mode) saved.display = Mode = mode;
+        }
+    }
+
     [System.Serializable]
     internal sealed class Preferences
     {
+        // A fresh Windows slot starts in a smaller window than an explicit reset.
+        internal static Preferences FirstWindowsLaunch() => new Preferences { res = 0, display = 1 };
+
         public int res = 1, display = 0, quality = 2, fps = 1, adapter;
         public bool shadows = true, effects = true, visible = true;
         // Keep the first six channel indices stable in saved preferences.

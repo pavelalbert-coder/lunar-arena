@@ -1,5 +1,9 @@
 # Lunar Arena roadmap
 
+## 1.2.0
+
+This update improves NPC teamwork, collisions and LAN controls. It also revises key assignment, team scores, save protection and Windows upgrades. See the [change list](../CHANGELOG.md).
+
 ## 1.1.1
 
 LAN diagnostics distinguish connection failures from room and protocol errors. Windows Setup offers optional local firewall rules. See the [LAN guide](PLAYING.md#lan-play).

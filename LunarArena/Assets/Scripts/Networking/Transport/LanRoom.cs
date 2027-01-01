@@ -51,6 +51,9 @@ namespace Lunar.Transport
         public string name;
         public bool coop, late;
         public int cap, revision;
+        // Capacity counts all tanks. Co-op must retain at least one opponent.
+        internal static int HumanLimit(int capacity, bool cooperative) => capacity - (cooperative ? 1 : 0);
+        public int PlayerCapacity => HumanLimit(cap, coop);
         public int Split
         {
             get
@@ -84,23 +87,37 @@ namespace Lunar.Transport
                 if (seat.owner == id) seat.ready = value;
         }
 
+        private HashSet<string> OtherNames(int owner)
+        {
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var seat in people)
+                if (seat.owner != owner) used.Add(seat.name);
+            return used;
+        }
+
+        private static string RoomName(HashSet<string> used, string name)
+        {
+            if (used.Add(name)) return name;
+            int length = Math.Min(9, name.Length);
+            if (length > 0 && char.IsHighSurrogate(name[length - 1])) length--;
+            string prefix = name.Substring(0, length) + " ";
+            int n = 2;
+            while (!used.Add(prefix + n)) n++;
+            return prefix + n;
+        }
+
         // Ownership is supplied by the session, never by the profile payload.
         public bool UpdateProfiles(int owner, Seat[] updates)
         {
             if (updates.Length != Slots(owner) || updates.Length < 1 || updates.Length > 2) return false;
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var seat in people)
-                if (seat.owner != owner) used.Add(seat.name);
+            var used = OtherNames(owner);
             for (int i = 0; i < updates.Length; i++)
                 if (Index(owner, i) < 0 || string.IsNullOrWhiteSpace(updates[i].name)) return false;
             for (int i = 0; i < updates.Length; i++)
             {
                 var seat = people[Index(owner, i)];
                 var profile = updates[i];
-                string nick = profile.name;
-                for (int n = 2; !used.Add(nick); n++)
-                    nick = profile.name.Substring(0, Math.Min(9, profile.name.Length)) + " " + n;
-                seat.name = nick;
+                seat.name = RoomName(used, profile.name);
                 seat.model = profile.model;
                 seat.color = profile.color;
                 seat.icon = profile.icon;
@@ -113,15 +130,13 @@ namespace Lunar.Transport
 
         public bool Add(int id, Seat[] profiles)
         {
-            if (profiles.Length < 1 || profiles.Length > 2 || people.Count + profiles.Length > cap - (coop ? 1 : 0) || Index(id, 0) >= 0)
+            if (profiles.Length < 1 || profiles.Length > 2 || people.Count + profiles.Length > PlayerCapacity || Index(id, 0) >= 0)
                 return false;
+            var used = OtherNames(id);
             for (int i = 0; i < profiles.Length; i++)
             {
                 var profile = profiles[i];
-                string nick = profile.name;
-                int n = 2;
-                while (people.Exists(a => a.name == nick))
-                    nick = profile.name.Substring(0, Math.Min(9, profile.name.Length)) + " " + n++;
+                string nick = RoomName(used, profile.name);
                 int side = coop || Split * 2 <= people.Count ? 0 : 1;
                 people.Add(new Seat{owner = id, slot = i, name = nick, side = side, color = profile.color,
                     model = profile.model, pattern = profile.pattern, icon = profile.icon});
@@ -146,7 +161,7 @@ namespace Lunar.Transport
         public static LanRoom Read(BinaryReader r)
         {
             var room = new LanRoom{name = r.Label(16), coop = r.ReadBoolean(), late = r.ReadBoolean(), cap = r.Number(GameRules.MaxTanks, 2), revision = r.Number(int.MaxValue)};
-            int count = r.Number(room.cap - (room.coop ? 1 : 0), 1);
+            int count = r.Number(room.PlayerCapacity, 1);
             for (int i = 0; i < count; i++)
             {
                 Seat a = Seat.Read(r);
@@ -162,10 +177,18 @@ namespace Lunar.Transport
 
         public static void Drive(Duel game, int index, int bits, int slot, float dt)
         {
+            // Host-only marker. A normal release would fire the interrupted shot.
+            if ((bits & CancelCharge) != 0)
+            {
+                var tank = game.tanks[index];
+                tank.loading = tank.held = false;
+                tank.charge = 0;
+            }
             int value = (bits >> (slot * 5)) & 31;
             game.Drive(index, Math.Min(2, value & 3) - 1, Math.Min(2, (value >> 2) & 3) - 1, (value & 16) != 0, dt);
         }
 
+        internal const int CancelCharge = 1 << 10;
         public const int Idle = 5 | (5 << 5);
     }
 }

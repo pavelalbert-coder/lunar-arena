@@ -32,7 +32,7 @@ public partial class LunarArena
         Text(1092,144,191,24,Duel.Names[player.model].ToUpperInvariant(),15,HudBlue);
         GUI.DrawTexture(new Rect(1316,33,46,46),emblem);
         Left(1375,26,194,LocalText("HRÁČ 1","PLAYER 1"),14,HudBlue,22);
-        Left(1375,47,194,player.name,Mathf.Clamp(193/Mathf.Max(1,player.name.Length),16,28),paper,36);
+        FitLeft(1375,47,194,player.name,28,paper,36);
 
         var totals = player.stats.Totals(0);
         var labels = GameText.TankMatchesWinsKillsDamageAccuracy.Get(matchOptions.en);

@@ -53,18 +53,18 @@ function Assert-ArenaCheck($process, [string]$role, [string[]]$expected) {
 
 try {
     $players += Start-ArenaCheck local ''
-    Assert-ArenaCheck $players[0] local @('PUBLIC PROFILE ROUND TRIP OK','SAVE REPLACE RETRY OK','SAVE BACKUP POLICY OK','SAVE REPAIR OK','SAVE CHECK OK','URP CHECK OK','PORTRAIT CACHE CHECK OK','TERRAIN CHECK OK','GRAPHICS CHECK OK rebuilds=12','CONTRACT CHECK OK','ROUND COUNT CHECK OK','MIXER CHECK OK','DRIVE frames')
+    Assert-ArenaCheck $players[0] local @('PUBLIC PROFILE ROUND TRIP OK','SAVE REPLACE RETRY OK','SAVE BACKUP POLICY OK','SAVE REPAIR OK','SAVE DEDUPLICATION AND DISK FULL CHECK OK','LAN DISPLAY CHECK OK','SAVE CHECK OK','URP CHECK OK','PORTRAIT CACHE CHECK OK','TERRAIN CHECK OK','GRAPHICS CHECK OK rebuilds=12','CONTRACT CHECK OK','ROUND COUNT CHECK OK','TEAM STRIP CHECK OK','MIXER CHECK OK','DRIVE frames')
     $players += Start-ArenaCheck server "-localLanCheck $port"
     Start-Sleep -Seconds 3
     $players += Start-ArenaCheck client "-localLanCheck $port -guestProfile"
     Assert-ArenaCheck $players[1] server @('ROUND HOLD CHECK OK','LAN CHECK OK host map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','REMATCH CHECK OK')
-    Assert-ArenaCheck $players[2] client @('ROUND HOLD CHECK OK','LAN CHECK OK guest map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','REMATCH CHECK OK')
+    Assert-ArenaCheck $players[2] client @('ROUND HOLD CHECK OK','LAN CHECK OK guest map 8102 planet VIRIDIS','DRIVE frames','PLAYER HISTORY CHECK OK','SCORE CHECK OK kills=2 points=460','DRAW CHECK OK rounds=4 score=2:2','GUEST RESULTS CHECK OK','REMATCH CHECK OK')
     $port = Get-Random -Minimum 45001 -Maximum 49000
     $players += Start-ArenaCheck coopHost "-localLanCheck $port -coopCheck"
     Start-Sleep -Seconds 3
     $players += Start-ArenaCheck coopClient "-localLanCheck $port -guestProfile -coopCheck"
     Assert-ArenaCheck $players[3] coopHost @('COOP CHECK OK','PLAYER HISTORY CHECK OK','REMATCH CHECK OK')
-    Assert-ArenaCheck $players[4] coopClient @('COOP CHECK OK','PLAYER HISTORY CHECK OK','REMATCH CHECK OK')
+    Assert-ArenaCheck $players[4] coopClient @('COOP CHECK OK','PLAYER HISTORY CHECK OK','GUEST RESULTS CHECK OK','REMATCH CHECK OK')
     $hostNames = Get-Content (Join-Path $logs 'coopHost.log') | Where-Object { $_ -match '^BOT ROSTER ' }
     $guestNames = Get-Content (Join-Path $logs 'coopClient.log') | Where-Object { $_ -match '^BOT ROSTER ' }
     if (!$hostNames -or $hostNames -cne $guestNames) { throw 'LAN bot names differ' }

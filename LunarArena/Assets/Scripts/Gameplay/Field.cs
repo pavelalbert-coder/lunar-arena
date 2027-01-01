@@ -210,19 +210,27 @@ namespace Lunar.Simulation
             return density > 0 ? Generate(seed, height, density - 1, mud, mirror) : new Field(height);
         }
 
-        // Steel and the rim use grid traversal. Check moving boxes before each grid crossing.
+        public bool Travel(Duel.Shell s, float budget, Action<string, float, float, int> fx) =>
+            Travel(s, budget, fx, out _);
 
-        public bool Travel(Duel.Shell s, float budget, Action<string, float, float, int> fx)
+        // Distance includes every segment up to the first destructible hit, or the full budget.
+        internal bool Travel(Duel.Shell s, float budget, Action<string, float, float, int> fx, out float distance)
         {
+            distance = 0;
+            float requested = budget;
             const float eps = .00001f;
+            // A corner is a spatial tie. Comparing tx and tz instead amplifies the
+            // accumulated float drift on shallow approaches. One tile spans two units.
+            const float cornerTolerance = .0001f;
             while (budget > 0)
             {
                 int sx = Sign(s.dx), sz = Sign(s.dz);
                 double u = (s.x + (double)w) / 2, v = (s.z + (double)h) / 2;
                 int i = Max(0, Min(w - 1, sx < 0 ? (int)Ceiling(u) - 1 : (int)Floor(u)));
                 int j = Max(0, Min(h - 1, sz < 0 ? (int)Ceiling(v) - 1 : (int)Floor(v)));
-                float tx = sx == 0 ? float.PositiveInfinity : Max(0, (2 * i - (w - 1) + sx - s.x) / s.dx);
-                float tz = sz == 0 ? float.PositiveInfinity : Max(0, (2 * j - (h - 1) + sz - s.z) / s.dz);
+                int faceX = 2 * i - (w - 1) + sx, faceZ = 2 * j - (h - 1) + sz;
+                float tx = sx == 0 ? float.PositiveInfinity : Max(0, (faceX - s.x) / s.dx);
+                float tz = sz == 0 ? float.PositiveInfinity : Max(0, (faceZ - s.z) / s.dz);
                 float edge = Min(tx, tz), step = Min(budget, edge);
                 if (dynamicPhysics)
                 {
@@ -234,35 +242,56 @@ namespace Lunar.Simulation
                     {
                         s.x += s.dx * step;
                         s.z += s.dz * step;
+                        distance += step;
                         return true;
                     }
                 }
                 s.x += s.dx * step;
                 s.z += s.dz * step;
+                distance += step;
                 budget -= step;
                 if (step < edge)
                 {
                     // Avoid rounding onto the next grid cell before resolving its face.
-                    if (sx != 0 && s.x == 2 * i - (w - 1) + sx)
+                    if (sx != 0 && s.x == faceX)
                         s.x -= sx * eps;
-                    if (sz != 0 && s.z == 2 * j - (h - 1) + sz)
+                    if (sz != 0 && s.z == faceZ)
                         s.z -= sz * eps;
                     break;
                 }
 
-                bool crossX = tx <= tz + eps, crossZ = tz <= tx + eps;
-                if (crossX)
-                    s.x = 2 * i - (w - 1) + sx;
-                if (crossZ)
-                    s.z = 2 * j - (h - 1) + sz;
+                bool crossX = tx <= tz || sx != 0 && Abs(s.x - faceX) <= cornerTolerance;
+                bool crossZ = tz <= tx || sz != 0 && Abs(s.z - faceZ) <= cornerTolerance;
+                if (crossX) s.x = faceX;
+                if (crossZ) s.z = faceZ;
                 bool bx = crossX && FixedWall(i + sx, j), bz = crossZ && FixedWall(i, j + sz);
+
+                // A ray exactly on a seam touches the cells on both sides.
+                if (sz == 0 && j > 0 && s.z == 2 * j - h)
+                {
+                    if (!dynamicPhysics && At(i + sx, j - 1)?.hp > 0) return true;
+                    bx |= FixedWall(i + sx, j - 1);
+                }
+                if (sx == 0 && i > 0 && s.x == 2 * i - w)
+                {
+                    if (!dynamicPhysics && At(i - 1, j + sz)?.hp > 0) return true;
+                    bz |= FixedWall(i - 1, j + sz);
+                }
                 if (!dynamicPhysics && (bx && At(i + sx, j)?.hp > 0 || bz && At(i, j + sz)?.hp > 0))
                     return true;
-                if (!bx && !bz && crossX && crossZ && FixedWall(i + sx, j + sz))
+                if (crossX && crossZ)
                 {
-                    if (At(i + sx, j + sz)?.hp > 0)
-                        return true;
-                    bx = bz = true;
+                    // A shared corner hits a destructible module before reflecting.
+                    // Moving modules may no longer occupy their original grid cells.
+                    if (dynamicPhysics)
+                    {
+                        foreach (var c in tiles)
+                            if (c.hp > 0 && c.Distance2(s.x, s.z) <= cornerTolerance * cornerTolerance)
+                                return true;
+                    }
+                    else if (At(i + sx, j + sz)?.hp > 0) return true;
+                    if (!bx && !bz && FixedWall(i + sx, j + sz))
+                        bx = bz = true;
                 }
 
                 if (bx)
@@ -276,6 +305,7 @@ namespace Lunar.Simulation
                 }
             }
 
+            distance = requested;
             return false;
         }
     }

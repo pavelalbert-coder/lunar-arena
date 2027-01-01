@@ -6,9 +6,6 @@ namespace Lunar.Graphics
     // One shared cap mesh and eight mipmapped marks for the garage and all turret sizes.
     internal sealed class Emblems
     {
-        private static readonly string[] Czech = {"Orbit","Vektor","Kometa","Fénix","Reaktor","Lebka","Blesk","Delta"};
-        private static readonly string[] English = {"Orbit","Vector","Comet","Phoenix","Reactor","Skull","Bolt","Delta"};
-        internal static string[] Names(bool en) => en ? English : Czech;
         private readonly Material[] materials = new Material[8];
         private readonly Mesh cap;
         internal Material MaterialFor(int id) => materials[id];

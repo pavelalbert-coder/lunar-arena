@@ -9,7 +9,7 @@ public partial class LunarArena
     private static readonly int[] LanColumns = {76,252,336,465,629,916};
     private static readonly int[] LocalColumns = {78,252,336,466,756,906};
     private static readonly int[] SimColumns = {78,284,388,570,906};
-    private static readonly int[] BrowseColumns = {76,258,465,562,658,862,1042};
+    private static readonly int[] BrowseColumns = {76,324,546,626,706,862,1042};
     private static readonly int[] HistoryColumns = {414,633,771,946,1080,1218,1336,1516};
     private static readonly string[] LanCs = {"HRÁČ","TÝM","TANK","STAV","PODROBNOSTI"};
     private static readonly string[] LanEn = {"PLAYER","TEAM","TANK","STATUS","DETAILS"};
@@ -29,12 +29,12 @@ public partial class LunarArena
         for (int i=0; i<titles.Length; i++)
         {
             if (i>0) RectFill(x[i], y, pixel, 38, Color.black);
-            Text(x[i], y, x[i+1]-x[i], 38, titles[i], 19, cyan, false);
+            FitText(x[i]+4, y, x[i+1]-x[i]-8, 38, titles[i], 19, cyan, false);
         }
     }
 
     private static void TableCell(int[] x, int i, float y, string value, int size, Color ink)
-        => Text(x[i], y, x[i+1]-x[i], 44, value, size, ink, false);
+        => FitText(x[i]+4, y, x[i+1]-x[i]-8, 44, value, size, ink, false);
 
     private Texture2D aimIcon, brainIcon;
     private string npcTip;

@@ -8,6 +8,8 @@ On a trusted home network, select **Allow LAN** and choose the adapter by its lo
 
 The rules cover TCP 7777 for hosting and UDP 39771 for discovery. A custom TCP port needs a matching rule. Setup preserves existing blocks and manual exceptions. A block can take precedence over an allow rule. If the adapter, network or profile changes, review the rules in Windows Firewall. Both uninstall options request removal of this installation's own Setup rules when present.
 
+If you select **Allow LAN** during repair, Setup checks the actual filters on both rules. If they differ from the selected network or the expected ports and addresses, Setup reports the conflict and leaves the rules alone. Uninstall skips rules with changed filters and asks you to review them in Windows Firewall.
+
 ## Repair or uninstall
 
 Close all game windows, including portable copies. Open **Uninstall.exe** next to the **Game** folder, or run the matching Setup, select the installation folder and choose **Uninstall**.
@@ -19,6 +21,10 @@ Both options remove matching shortcuts and leave unrelated files, modified game 
 
 Keep the matching Setup for repairs. Select **Reinstall** to restore game files. The original 1.0.0 installer has no standalone uninstaller and only supports removal with data preserved. If a shortcut already points to another installation, open **Game → LunarArena.exe** in the new folder.
 
+When updating an installed copy, select the folder containing **Uninstall.exe**. Selecting its **Game** subfolder also works when Setup can verify the parent installation. If the uninstaller is missing, select the parent folder directly. For a portable copy, select the extracted folder containing the game and LAN launchers.
+
+If Setup cannot identify the game or the existing uninstaller, leave that folder intact. Install into a new empty folder under the same Windows account. Open the game from the new location and check your profiles and history before deciding what to keep from the old folder. Do not copy damaged runtime files into the new installation.
+
 For the portable edition, close the game and remove the extracted files when you no longer need them. Keep a backup of any personal files in that folder.
 
 ## Controls
@@ -28,7 +34,15 @@ For the portable edition, close the game and remove the extracted files when you
 | Drive and turn | W A S D | Arrow keys |
 | Charge and fire | Space | Right Ctrl |
 
-Hold fire to extend range. Release to shoot or wait for automatic fire at maximum range. Friendly fire can destroy allies. See Settings → Controls for key bindings. Quitting from the menu or closing the game window requires confirmation. The white bar below the tank shows reload progress. Game settings let you hide names above tanks.
+Hold fire to extend range. Release to shoot or wait for automatic fire at maximum range. Friendly fire can destroy allies. The white bar below the tank shows reload progress. Game settings let you hide names above tanks.
+
+In **Settings → Controls**, click an action around a tank or select it and press Enter. Press a new key when the action turns gold. Choosing a key already in use swaps the two assignments. Esc cancels the assignment and keeps the selected action in focus. Hold several keys to check which actions the keyboard registers for each player.
+
+Select **Apply & back** to apply your settings and return to the previous screen. **Settings → Reset** shows what will change before you press **Restore defaults**. A new Windows player slot starts in a 1280 × 720 window. Restoring defaults immediately selects 1920 × 1080 fullscreen and English, then opens Graphics. Profiles, tank appearance, match history and statistics are preserved.
+
+Quitting from the menu or closing the game window requires confirmation.
+
+If saving fails at exit, cancel to return to the game or fix the storage issue and choose **Retry and quit**. **Quit without saving** discards unsaved changes. A read-only session cannot retry. The original file is preserved.
 
 Set the number of rounds under Rules. The next round starts after five seconds. Press Enter or click the countdown to start it immediately. Esc stops the countdown. In LAN games only the host can stop it and start a held round. During play, the host can pause with P or Esc. A guest opening the menu does not stop the match.
 
@@ -36,15 +50,46 @@ Set the number of rounds under Rules. The next round starts after five seconds. 
 
 Use Map to set the initial mine count. Under Rules → Environment, enable each benefit and falling bombs separately. Select Yes to reveal its frequency. Craters are always enabled. Use the NPC tab to configure opponents individually or apply the top row to all NPCs. In Simulation, set Repeat in the lobby and adjust speed with + and - during play. Hover over the crosshair for difficulty or the brain for personality.
 
-Once a bomb lands, you have three seconds to leave its red circle. The radius is one, two or three tiles. Steel shields against damage. With physics enabled the shock wave extends another 0.75 tiles. After the last opponent falls you can drive until explosions finish, but firing stops.
+Once a bomb lands, you have three seconds to leave its red circle. The radius is one, two or three tiles. With physics enabled the shock wave extends another 0.75 tiles. Steel blocks damage and knockback from shells, mines and bombs when it lies between the blast and the centre of your tank. Crates and concrete do not provide this protection.
 
-Choose one to ten rounds. The default is five, including draws. Diamonds show round winners, white indicates a draw and Σ shows personal points. Earn one point per enemy health point removed, 50 for a kill, 25 per ricochet hit shot and an extra 25 for a kill by a mine you detonated. The first shooter gets credit for a mine chain. Driving over a mine and self-damage earn no points.
+If a moving obstacle covers a supply beacon, the drop lands at the nearest free delivery site. After the last opponent falls you can still drive and collect existing supplies while the round resolves. Active bonuses keep counting down. Firing stops and no new portals or supplies appear. A transfer in progress finishes before the result. If the exit becomes blocked, the tank stays at the entrance. A clear exit inside a bomb's blast radius is still dangerous.
+
+Choose one to ten rounds. The default is five, including draws. Diamonds show round winners. A white diamond means a draw.
+
+The score separates the teams in the top bar. Cards extend from the score toward the edges. The score stays centered unless a team has more than four tanks. Each additional tank shifts it by one card toward the smaller team. Eliminated tanks keep their places.
+
+## Personal points (Σ)
+
+Σ shows your total across all rounds. Damage is capped at the tank's remaining health points (HP). Your score can go below zero.
+
+| What happens | Points |
+|---|---:|
+| You damage an enemy | +1 per HP |
+| You destroy an enemy with a shell | +50 |
+| A mine you triggered destroys an enemy | +75 |
+| Your ricochet damages one or more enemies | +25 once per shell |
+| You survive the round | +30 |
+| Your team wins the round, even if you were eliminated | +50 |
+| You damage a teammate | −1 per HP |
+| You destroy a teammate | An additional −100 |
+
+**Example.** Your ricochet takes an enemy's last 20 HP. You earn 20 for damage, 50 for the kill and 25 for the ricochet. You survive and your team wins, so you score **20 + 50 + 25 + 30 + 50 = 175 points**. If the shot also takes 10 HP from a teammate who survives the hit, subtract 10 for a total of **165 points**.
+
+Neither team gets the win bonus in a draw. The first shot to trigger a mine gets credit for the chain it starts. If two shots land at exactly the same instant, the lower player slot goes first. Self-damage, falling bombs and mine chains triggered by a bomb or by driving over a mine earn no points.
 
 ## LAN play
 
-Use the same game version on every PC and a trusted local network. Update all players together because 1.1.0 adds a synchronized round hold that 1.0.0 cannot read. Up to eight tanks can play, including NPCs. Discovery uses UDP 39771. Use Find game or connect directly to the host address shown in the lobby. The default TCP port is 7777.
+Use the same game version on every PC and a trusted local network. Update all players together so that the room list shows the same seat availability on each PC. Up to eight tanks can play, including NPCs. Discovery uses UDP 39771. Use Find game or connect directly to the host address shown in the lobby. The default TCP port is 7777.
+
+Find game shows reserved human seats, including players waiting for the next match. A PvE room always reserves at least one tank for an NPC. A full room cannot accept another player. A closed room does not accept late joins. If only one seat is available, only one local player can join from the list. The host checks availability again on connection.
+
+The port you enter when joining is separate from your own hosting port. In automatic mode the host listens on all interfaces. The first IPv4 address shown may belong to a VPN or another adapter. Check the interface beside the address and share an address on the same network as your guests. The network preview does not test connectivity.
+
+If the host stops receiving controls for half a second, it stops applying the guest's movement commands and cancels any unfinished charge. Resuming after a host pause also clears pending guest inputs. Release the fire key and press again after either interruption. On the final results screen guests can go back to review the last round or disconnect. Only the host can return everyone to the lobby.
 
 For several windows on one PC, run Launch-Two-Windows.exe or use Launch-LAN.exe to choose one to eight windows. The original 1.0.0 ZIP uses the same names with a .cmd extension. Run one launcher once for the group. Each window has its own profile slot. Alt+Tab changes which window receives keyboard input. More windows increase the load.
+
+The launcher temporarily uses a 1280 × 720 window. Your normal resolution and display mode are preserved. Changing one of these settings explicitly saves that choice for the current player slot.
 
 1. Choose Network play → Create game. Leave the adapter on Auto. Include NPCs in the capacity. For a local test you can hide the room.
 2. In each other window, choose Network play → Direct connection. Use 127.0.0.1 only when the host runs on this PC.
@@ -62,6 +107,6 @@ Use the arrows in Settings → Audio to switch presets. Moving a slider selects 
 
 Close every game window before installation or repair. For the portable edition, extract the complete ZIP into a new folder. Use the same version on every PC in a LAN match.
 
-On the first successful rewrite of a 1.0.0 save, 1.1.0 keeps the original as a .bak file beside the slot. The retired pause hints and optional quit confirmation are removed. Your profile, match history, language and other settings carry over.
+When upgrading from 1.1.1, keep your existing saves. On the first successful rewrite of a 1.0.0 save, the game keeps the original as a .bak file beside the slot. The retired pause hints and optional quit confirmation are removed. Your profile, match history, language and other settings carry over.
 
 If saving fails, check free space and write permissions. Read-only mode preserves the original file. If another window owns the slot, close both and restart. For manual recovery, exit the game, back up the entire Saves folder, then copy the correct .bak file to the original slot filename. A .lock file is not a backup.

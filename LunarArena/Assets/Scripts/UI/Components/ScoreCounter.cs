@@ -14,7 +14,7 @@ namespace Lunar.Interface
         public float Changed { get; private set; } = -10;
         public string Score { get; private set; }
         public string Destroyed { get; private set; }
-        public string Delta { get; private set; }
+        public int Delta { get; private set; }
 
         public ScoreCounter(int pointsBeforeRound, int killsBeforeRound)
         {
@@ -36,7 +36,7 @@ namespace Lunar.Interface
             if (value != target)
             {
                 from = shown;
-                Delta = (value - target).ToString("+0;-0;0");
+                Delta = value - target;
                 target = value;
                 Changed = now;
             }

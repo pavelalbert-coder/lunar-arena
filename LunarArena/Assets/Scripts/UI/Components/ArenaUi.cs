@@ -1,6 +1,7 @@
 using Lunar.Graphics;
 namespace Lunar.Interface
 {
+    using System.Collections.Generic;
     using UnityEngine;
     using static UnityEngine.Mathf;
     using static Lunar.Graphics.Workshop;
@@ -8,11 +9,20 @@ namespace Lunar.Interface
     internal static partial class ArenaUi
     {
         internal static readonly Color navy = Hex("081320"), slate = Hex("23394D"), paper = Hex("F4F7FF"), dim = Hex("ACBDD0"), gold = Hex("FFB22A"), cyan = Hex("4ADFFF"), green = Hex("65EB99");
-        // A cached GUIStyle belongs to the current Play session.
+        // Measurements are valid only for the GUI style of the current Play session.
+        private sealed class TextCache
+        {
+            internal readonly GUIStyle Label = new GUIStyle(GUI.skin.label)
+                {padding = new RectOffset(), clipping = TextClipping.Clip, wordWrap = false, richText = false};
+            internal readonly GUIContent Measure = new GUIContent();
+            internal readonly Dictionary<(string text, float width, int size, bool bold), (string text, int size)> Fitted =
+                new Dictionary<(string, float, int, bool), (string, int)>();
+        }
+
 #if UNITY_6000_7_OR_NEWER
         [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
 #endif
-        private static GUIStyle label;
+        private static TextCache textCache;
 
         internal static void RectFill(float x, float y, float w, float h, Color c)
         {
@@ -23,16 +33,72 @@ namespace Lunar.Interface
             GUI.color = Color.white;
         }
 
-        internal static void Text(float x, float y, float w, float h, string s, int size, Color c, bool bold = true, TextAnchor anchor = TextAnchor.MiddleCenter)
+        private static GUIStyle PrepareLabel(int size, Color c, bool bold, TextAnchor anchor)
         {
-            if (label == null)
-                label = new GUIStyle(GUI.skin.label)
-                {padding = new RectOffset(), clipping = TextClipping.Clip, wordWrap = false, richText = false};
+            textCache ??= new TextCache();
+            var label = textCache.Label;
             label.alignment = anchor;
             label.fontSize = size;
             label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
             label.normal.textColor = c;
-            GUI.Label(new Rect(x, y, w, h), s, label);
+            return label;
+        }
+
+        internal static void Text(float x, float y, float w, float h, string s, int size, Color c, bool bold = true, TextAnchor anchor = TextAnchor.MiddleCenter)
+        {
+            GUI.Label(new Rect(x, y, w, h), s, PrepareLabel(size, c, bold, anchor));
+        }
+
+        internal static void FitText(float x, float y, float w, float h, string s, int size, Color c, bool bold = true, TextAnchor anchor = TextAnchor.MiddleCenter)
+        {
+            if (Event.current.type != EventType.Repaint || string.IsNullOrEmpty(s) || w <= 0) return;
+            var label = PrepareLabel(size, c, bold, anchor);
+            var fitted = textCache.Fitted;
+            var measure = textCache.Measure;
+            // Both the label and CalcSize use logical UI units, before GUI.matrix scaling.
+            var key = (s, w, size, bold);
+            if (!fitted.TryGetValue(key, out var fit))
+            {
+                measure.text = s;
+                int minimum = Min(13, size);
+                while (label.CalcSize(measure).x > w)
+                {
+                    if (label.fontSize <= minimum)
+                    {
+                        s = ShortenMiddle(s, w);
+                        break;
+                    }
+                    label.fontSize--;
+                }
+                // Reuse recurring HUD names without retaining an unlimited history of LAN listings.
+                if (fitted.Count >= 128) fitted.Clear();
+                fitted[key] = fit = (s, label.fontSize);
+            }
+            label.fontSize = fit.size;
+            measure.text = fit.text;
+            GUI.Label(new Rect(x, y, w, h), measure, label);
+        }
+
+        private static string ShortenMiddle(string text, float width)
+        {
+            var label = textCache.Label;
+            var measure = textCache.Measure;
+            // Keep both ends, including distinguishing suffixes, without splitting text elements.
+            var starts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+            int low = 2, high = starts.Length - 1;
+            string best = "…";
+            while (low <= high)
+            {
+                int keep = (low + high) / 2;
+                measure.text = text[..starts[keep / 2]] + "…" + text[starts[starts.Length - (keep + 1) / 2]..];
+                if (label.CalcSize(measure).x <= width)
+                {
+                    best = measure.text;
+                    low = keep + 1;
+                }
+                else high = keep - 1;
+            }
+            return best;
         }
 
         internal static void Trophy(Vector2 centre, Color ink)
@@ -99,6 +165,11 @@ namespace Lunar.Interface
         internal static void Left(float x, float y, float w, string s, int size = 20, Color? c = null, float h = 44)
         {
             Text(x, y, w, h, s, size, c ?? paper, true, TextAnchor.MiddleLeft);
+        }
+
+        internal static void FitLeft(float x, float y, float w, string s, int size = 20, Color? c = null, float h = 44)
+        {
+            FitText(x, y, w, h, s, size, c ?? paper, true, TextAnchor.MiddleLeft);
         }
     }
 }

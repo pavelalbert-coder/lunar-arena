@@ -14,7 +14,7 @@ $target = [IO.Path]::GetFullPath($Output, $PWD.Path)
 if ($target.StartsWith($source + '\', [StringComparison]::OrdinalIgnoreCase) -or (Test-Path $target)) {
     throw 'Use a new folder outside the player'
 }
-$null = Assert-LunarCandidate $source $Version
+$candidate = Assert-LunarCandidate $source $Version
 $null = New-Item -ItemType Directory $target
 & "$PSScriptRoot/Run.ps1" -Data $Data -BranchDir $target
 & "$PSScriptRoot/BuildProbe.ps1" -Data $Data -Output "$target/Probe.exe"
@@ -38,13 +38,13 @@ try {
         throw 'Storage scenario failed'
     }
 } finally { $p.Dispose() }
-$null = Assert-LunarCandidate $source $Version
+if ((Assert-LunarCandidate $source $Version) -cne $candidate) { throw 'Player changed during branch checks' }
 $rows = foreach ($name in 'Save','Drop','Detonate') {
     $edges = @(Get-Content "$target/$name.hits.edges")
     $hits = @(Get-Content "$target/$name.hits" | Sort-Object -Unique)
     if (!$hits.Count -or ($hits | Where-Object { $_ -notin $edges })) { throw "Invalid results for $name" }
-    Write-Host "$name $($hits.Count)/$($edges.Count)"
+    Write-Host "$name $($hits.Count)/$($edges.Count) selected branch edges"
     foreach ($edge in $edges) { [pscustomobject]@{Edge=$edge; Covered=$edge -cin $hits} }
 }
-$rows | Export-Csv "$target/branches.csv" -NoTypeInformation
+$rows | Export-Csv "$target/branches.csv"
 Remove-LunarScratch $scratch

@@ -12,15 +12,8 @@ $mono = "$Data/MonoBleedingEdge/bin/mono.exe"
 $csc = "$Data/MonoBleedingEdge/lib/mono/4.5/csc.exe"
 $root = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $root 'LunarArena/Assets'
-$required = @(
-    'MenuNavigation','Standings','PlayerTotals','LanReplication','EliminationFeed','PlanetDeck',
-    'LanFrame','LanRoom','LanSession','LanWire','Spec','Duel','Hazards','Supplies','Field',
-    'BotPilot','BotTraits','BotRoute','BotGunner','GameRules','MatchEngine','ImpactPhysics'
-)
-$sources = Get-ChildItem -Path $assets -Filter *.cs -Recurse | Where-Object { $_.BaseName -in $required }
-if (Compare-Object $required $sources.BaseName) { throw 'Missing or duplicate test sources' }
-$sources = $sources.FullName
-$suites = @('ProfileTests','ImpactTests','ReplayTests','Tests','ArchitectureTests','LanTests','TraitTests','TacticsTests','BotTests')
+$sources = & "$PSScriptRoot/SimulationSources.ps1" -Assets $assets
+$suites = @('ProfileTests','ImpactTests','RoundTests','ShotTests','ReplayTests','Tests','ArchitectureTests','LanTests','TraitTests','TacticsTests','BotTests')
 if ($Stress) { $suites += 'ChaosTests' }
 $dir = Join-Path $env:TEMP ('LunarTests-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory $dir
@@ -84,8 +77,8 @@ try {
         $rows = $methods | Sort-Object -Unique -CaseSensitive | ForEach-Object {
             [pscustomobject]@{Method = $_; Covered = $hits -ccontains $_}
         }
-        $rows | Export-Csv "$CoverageDir/methods.csv" -NoTypeInformation
-        Write-Output "COVERAGE $(@($rows | Where-Object Covered).Count)/$($rows.Count)"
+        $rows | Export-Csv "$CoverageDir/methods.csv"
+        Write-Output "COVERAGE $(@($rows | Where-Object Covered).Count)/$($rows.Count) selected methods"
     }
 } finally {
     # The temporary directory is private to this run and contains files only.

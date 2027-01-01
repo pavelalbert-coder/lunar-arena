@@ -25,7 +25,23 @@ The first four assemblies compile independently of Unity. Simulation does not de
 
 LunarArena coordinates Unity callbacks. TankInput reads five bindings for each local slot. MatchOptions stores serialized choices. Keep the order and types of fields and enum values stable. Participant settings reference current arrays after loading a simulation.
 
-MatchEngine subdivides frames. Apply controls before physics and preserve float precision when rounding step counts. Duel resolves movement and shots. Field builds the arena. Hazards and Supplies handle events. BotPilot checks immediate escape before asking BotRoute for a path. BotGunner handles aiming and firing. During Duel.ResolvingRound surviving tanks can escape but cannot fire. ExplosionRules separates damage and push radii.
+MatchEngine subdivides frames. Apply controls before physics and preserve float precision when rounding step counts. Duel resolves movement and shots. Field builds the arena. Hazards and Supplies handle events. ExplosionRules separates damage and push radii.
+
+BotPilot checks immediate escape before asking BotRoute for a path. BotGunner handles aiming and firing. From Veteran up, pilots use Field.Travel to predict the earliest unshielded shell blast within 1.45 seconds. A reflection continues the path and the prediction time limit alone never causes a blast.
+
+Collectors ignore repairs at full health. Once damaged, they pursue a reachable repair even if a closer or more seriously damaged ally is already heading for it. They also pursue engine and loader drops while the corresponding effect is active. The normal pickup rules decide who receives the drop.
+
+BotGunner estimates target motion using the same ground speed multiplier as Duel.Drive. It accounts for current terrain, damaged tracks and engine boost without anticipating effect expiry or the target's next input. Difficulty and personality still affect lead and aiming error.
+
+BotGunner checks allies at their current positions and projects their velocity to the traced impact time, including early collisions and reflections. A direct shot can shift away from an ally by up to one spread radius. Before charging and releasing, the pilot checks the center line and two lateral samples for danger to itself or an ally. It can offset a bank shot around nearby cover or release one tick early before a returning shot becomes unsafe. These checks cannot predict every spread angle or change of direction.
+
+BotRoute checks both tile centers and the links between them. Rotated solid corners can block a link in both directions. If the first step fails from the tank's actual position, the pilot retries once with unsafe exits excluded. The next route calculation clears those exclusions.
+
+Pilots assume a four-unit blast radius while a bomb is falling. Escape, route and portal decisions use the revealed radius after landing. Pilots check both deliberate portal use and incidental crossings for blocked exits, live tanks, mines and exposed bomb blasts. A new hazard can trigger replanning between decisions. The simulation still governs momentum and teleportation.
+
+Local steering checks the other live tanks' relative motion over a short interval. It distinguishes proximity to a dormant mine from an imminent blast behind steel. Escape directions stay fixed in world space while the hull turns. After 0.45 seconds of commanded motion without progress, the pilot temporarily favors a different direction.
+
+During Duel.ResolvingRound, keep stepping surviving pilots even without a target. They can escape a bomb, a triggered mine or a predicted shell blast and favor a nearby repair along the escape route. They cannot fire, including releasing a held shot.
 
 Match coordinates round completion. MatchController tracks model choices, scores and totals across rounds. ScoreCounter combines completed totals with live tank stats. Snapshots must not credit the same result twice. ReplayTests compares 17 scenarios against Tests/Replay-Bombs.txt without instrumentation.
 
@@ -33,17 +49,33 @@ Match coordinates round completion. MatchController tracks model choices, scores
 
 MatchOptions.Physics selects a profile for each round. PhysicsLevel order is shared with the menu, saves, RoomCodec and ImpactPhysics. Changing it needs migration. Use the current center, Cell.RotateTo and Cell.Distance2 for moving pieces. Field.Travel tests rotated squares across grid edges. BotRoute.Build uses surface costs. Field.MarkBlocked accounts for displaced objects.
 
+After a chain of collisions, ImpactPhysics makes a bounded position correction for resting tanks still overlapping an obstacle. Keep the same clearance as Duel.Drive. Field.Travel measures distance through reflections and treats a corner within 0.0001 world units as a single contact. A destructible module touching that corner takes priority over a steel reflection.
+
+Duel.AdvanceShots compares time to impact within a simulation step. It traces competing paths without emitting effects, resolves ties by player slot and checks paths again after earlier blasts remove obstacles. MineStep advances fuse timers once per step. Shell damage to tanks uses the same steel visibility test as mine damage, bomb damage and knockback. Destructible modules retain their own damage rules.
+
+During round resolution, TickBonuses keeps active effects and notices on the simulation clock. New portals and deliveries stop. Wait for a transfer in progress and recheck the exit on arrival. Existing supplies can land, expire or be collected without extending the round. At touchdown, recheck clearance against current module positions and orientations. If blocked, use the nearest valid interior delivery site, breaking distance ties by column then row without consuming a random draw. If none exists, discard the drop and retry after one second during active play.
+
 LanSession manages connections, LanRoom seats, LanWire transport and LanFrame snapshots. LanReplication schedules synchronization. The host computes knockback. RoomCodec sends rules and LanFrame carries tank motion and piece transforms under physics. Keep queued data immutable when reusing scratch buffers. The host can send HoldRound with the current round number to stop the countdown. Guests wait for the next host load. Older guests can still display a countdown because they do not recognize this message. Validate both peers after protocol changes. ImpactTests covers collisions, knockback, chaining, teleportation and position transfer.
+
+Drive messages still carry two five-bit inputs. The host keeps the latest motion and consumes fire transitions in order, one per seat per simulation step. A backlog holds up to eight transitions per seat. After 500 ms without a control update or when the host resumes a paused match, a host-only marker cancels an unfinished charge without firing and discards buffered input. A held key must be released to rearm. The normal ten-second idle timeout yields to the fifteen-second loading deadline during round loading.
+
+Discovery advertises total tank capacity and counts reserved human seats, including queued players. The browser subtracts the mandatory PvE opponent from the capacity. An optional trailing flag marks a running match closed to late joins. Older browsers ignore the flag. When it is absent the host still enforces admission. Aliases are unique within a room regardless of letter case and do not rename local profiles.
 
 The Unity entry point clears LanWire.Diagnostic during subsystem registration. ReleaseValidation checks two muted Play Mode starts with domain reload disabled and exactly one listener each time.
 
 ## Settings and persistence
 
-MatchOptions.DefaultEnglish controls initial language and explicit reset. A stored en value overrides the default. GameText holds bilingual entries, with the choice made at the point of display. Keep names entered by the player intact. ScreenFlow owns transitions, pause and return. Menu draws the selected page, BattleHud and Scoreboard draw live state.
+MatchOptions.DefaultEnglish controls initial language and explicit reset. A stored en value overrides the default. GameText holds bilingual entries, with the choice made at the point of display. Keep names entered by the player intact. ScreenFlow owns transitions, pause and return. Menu draws the selected page and BattleHud draws the live match.
+
+ScreenFlow creates a ResultView when opening paused statistics, the roster, final results or a simulation report. It releases the view on the next page transition. Scoreboard formats rows, standings and awards once for the current view. The roster skips the score snapshot entirely. These screens rely on the match being stationary while open. Recording a completed match takes a separate dated snapshot for player history.
 
 SaveRepository uses Saves/player-1.json through player-8.json under Application.persistentDataPath. EditorSaves isolates editor sessions. Schema 1 covers profiles, statistics, seat assignments, the previous local match, simulation and preferences. Version the schema separately from the game. Add migrations before accepting new formats.
 
 The writer owns the slot's .lock handle from before reading until shutdown. Other instances can read but cannot save. Never remove the lock while a process may own it. SaveRepair validates individual fields. SaveJson ignores object key order and whitespace outside strings. Preserve the original before replacing repaired or migrated data. Unsupported formats remain protected. A successful retry clears the write warning.
+
+SaveRepository compares the serialized snapshot with the last successful write or equivalent input. A pending migration, failed write or missing file always requires another write. A confirmed quit either commits the current changes or records an explicit choice to leave without saving. OnApplicationQuit skips a second write in both cases.
+
+DisplaySelection holds the effective resolution and window mode for the session. The multi-window launcher overrides both at startup. Only explicit changes update the corresponding fields in Preferences.
 
 ## Graphics and assets
 

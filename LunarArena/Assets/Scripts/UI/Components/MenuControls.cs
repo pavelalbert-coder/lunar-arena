@@ -45,6 +45,13 @@ namespace Lunar.Interface
 
         internal bool IsFocused(int index) => focus == index;
 
+        // Keep the selected binding focused even if capture started with a mouse click.
+        internal void FocusLastButton()
+        {
+            focus = buttons - 1;
+            Keyboard = true;
+        }
+
         internal void CancelActivation() => activate = false;
 
         internal void BeginPass() => buttons = 0;

@@ -116,15 +116,22 @@ namespace Lunar.Bots
             return true;
         }
 
+        private bool CanUse(Duel.Drop box) =>
+            box != null && (box.kind != Duel.Bonus.Repair || me.hp < me.spec.hp);
+
         private int SpecialGoal()
         {
             var box = game.supply;
-            if (box != null)
+            if (CanUse(box))
             {
                 int k = route.Cell(box.x, box.z);
-                bool repair = box.kind == Duel.Bonus.Repair;
-                float max = repair ? 24 * (1 - (float)me.hp / me.spec.hp) + 7 : role == 2 ? 17 : 11;
-                if ((trait == Personality.Collector && !float.IsInfinity(route.Cost(k))) || (!repair || me.hp < me.spec.hp) && route.Cost(k) < max && box.life * me.spec.forward > route.Cost(k) && Claim(Task.Collect, box.x, box.z))
+                float cost = route.Cost(k);
+                float max = box.kind == Duel.Bonus.Repair ? 24 * (1 - (float)me.hp / me.spec.hp) + 7 : role == 2 ? 17 : 11;
+                // Collectors compete for any reachable bonus they can use, even if an ally is closer.
+                bool collect = trait == Personality.Collector
+                    ? !float.IsInfinity(cost)
+                    : cost < max && box.life * me.spec.forward > cost && Claim(Task.Collect, box.x, box.z);
+                if (collect)
                 {
                     Action = Task.Collect;
                     return k;
@@ -141,14 +148,7 @@ namespace Lunar.Bots
                     float after = Dist(u, v, enemy);
                     if (after < 3 || route.Cost(k) > g.life * me.spec.forward * .72f || route.Cost(k) + Abs(after - ideal) + 3 >= Abs(Dist(me.x, me.z, enemy) - ideal))
                         continue;
-                    bool safe = game.bomb == null || Len(u-game.bomb.x, v-game.bomb.z) > game.bomb.Radius + .5f;
-                    foreach (var m in game.mines)
-                        if (Len(u - m.x, v - m.z) < 2.4f)
-                            safe = false;
-                    foreach (var t in game.tanks)
-                        if (t.hp > 0 && t != me && Dist(u, v, t) < 2.1f)
-                            safe = false;
-                    if (safe && Claim(Task.Portal, x, z))
+                    if (BotRoute.SafeExit(game, me, u, v) && Claim(Task.Portal, x, z))
                     {
                         Action = Task.Portal;
                         return k;
@@ -318,7 +318,7 @@ namespace Lunar.Bots
 
             bool advance = role == 0 && Dist(me.x, me.z, enemy) > 12 && travel < 1.45f;
             bool healing = idle < 4 && game.supply != null && game.supply.kind == Duel.Bonus.Repair && me.hp < me.spec.hp * .48f && Len(me.x - game.supply.x, me.z - game.supply.z) < 11;
-            if (trait == Personality.Collector && game.supply != null && game.supply.eta <= 0)
+            if (trait == Personality.Collector && CanUse(game.supply) && game.supply.eta <= 0)
             {
                 Navigate();
                 if (Action == Task.Collect) return;
@@ -344,28 +344,95 @@ namespace Lunar.Bots
         }
 
         private bool escaping;
+        private float escapeHeading, escapeX, escapeZ, escapeStall, failedHeading, retryDelay;
 
-        // Use local clearance while escaping. Refresh the tactical route once on exit.
-        private bool TryEvadeBomb(float dt, ref int move, ref int turn)
+        // After the last kill there is no combat target, but impacts can still change the result.
+        private bool TryEscape(float dt, bool resolving, ref int move, ref int turn)
         {
             var b = game.bomb;
-            if (b == null || Dist(b.x,b.z,me) >= b.Radius + .6f || game.Shield(b.x,b.z,me.x,me.z)) return false;
+            float hx = 0, hz = 0, deadline = float.PositiveInfinity;
+            if (b != null && Dist(b.x, b.z, me) < BotRoute.BombRadius(b) + .6f && !game.Shield(b.x, b.z, me.x, me.z))
+            {
+                hx = b.x;
+                hz = b.z;
+                deadline = b.eta + b.remaining;
+            }
+            foreach (var m in game.mines)
+            {
+                if (m.fuse < 0 || m.fuse >= deadline ||
+                    Dist(m.x, m.z, me) > ExplosionRules.DamageRadius(ExplosionRules.MineCode) + .15f ||
+                    game.Shield(m.x, m.z, me.x, me.z)) continue;
+                hx = m.x;
+                hz = m.z;
+                deadline = m.fuse;
+            }
+            bool shell = false;
+            if (resolving && Incoming(deadline, out float sx, out float sz, out float seconds))
+            {
+                hx = sx;
+                hz = sz;
+                deadline = seconds;
+                shell = true;
+            }
+            if (float.IsPositiveInfinity(deadline) ||
+                !SteerAway(hx, hz, resolving ? deadline : 0, dt, ref move, ref turn)) return false;
+            if (shell && !escaping) Dodges++;
+            return true;
+        }
+
+        // Use local clearance while escaping. Refresh the tactical route once on exit.
+        private bool SteerAway(float hx, float hz, float repairWindow, float dt, ref int move, ref int turn)
+        {
+            if (!escaping) retryDelay = 0;
+            if (!escaping || Dist(escapeX, escapeZ, me) > .18f)
+            {
+                escapeX = me.x;
+                escapeZ = me.z;
+                escapeStall = 0;
+            }
+            retryDelay -= dt;
+            if (escapeStall >= .45f)
+            {
+                failedHeading = escapeHeading;
+                retryDelay = .75f;
+                escapeStall = 0;
+            }
+
+            var box = game.supply;
+            bool repair = box != null && box.kind == Duel.Bonus.Repair && me.hp < me.spec.hp &&
+                box.eta < repairWindow && box.life > 0;
+            const float stride = 1.6f;
+            float current = Dist(hx, hz, me);
             float best = float.MinValue;
+            // Hold the sample directions in world space while turning around an obstacle.
+            float origin = escaping ? escapeHeading : me.angle;
             for (int i = 0; i < 16; i++)
             {
-                float angle = me.angle + (float)(i*PI/8);
+                float angle = origin + (float)(i * PI / 8);
                 float dx = (float)Sin(angle), dz = (float)Cos(angle);
-                float delta = Wrap(angle-me.angle);
-                bool reverse = Abs(delta) > PI/2;
-                if (reverse) delta = Wrap(delta+(float)PI);
-                float x = me.x + dx*1.6f, z = me.z + dz*1.6f;
-                float distance = Len(x-b.x,z-b.z);
-                float score = distance - .55f*Abs(delta) - (reverse ? .12f : 0);
-                if (score <= best || distance <= Dist(b.x,b.z,me) || !route.Safe(game,me,x,z)) continue;
+                float delta = Wrap(angle - me.angle);
+                bool reverse = Abs(delta) > PI / 2;
+                if (reverse) delta = Wrap(delta + (float)PI);
+                float x = me.x + dx * stride, z = me.z + dz * stride;
+                float distance = Len(x - hx, z - hz);
+                if (distance <= current) continue;
+                float score = distance - .55f * Abs(delta) - (reverse ? .12f : 0);
+                if (escaping && i == 0) score += .2f;
+                if (retryDelay > 0 && Abs(Wrap(angle - failedHeading)) < .8f) score -= 2;
+                // Prefer a nearby repair along an escape, never drive toward the blast to collect it.
+                if (repair && Abs(delta) < .55f)
+                {
+                    float reach = Min(stride, Min(repairWindow, box.life) * (reverse ? me.spec.reverse : me.spec.forward));
+                    if (Len(me.x + dx * reach - box.x, me.z + dz * reach - box.z) < Duel.Drop.PickupRadius)
+                        score += .5f;
+                }
+                if (score <= best || !route.Safe(game, me, x, z)) continue;
                 best = score;
-                turn = Turn(delta,dt);
+                escapeHeading = Wrap(angle);
+                turn = Turn(delta, dt);
                 move = Abs(delta) < .55f ? (reverse ? -1 : 1) : 0;
             }
+            if (move != 0) escapeStall += dt;
             return best != float.MinValue;
         }
 
@@ -376,7 +443,7 @@ namespace Lunar.Bots
             bool resolving = game.ResolvingRound;
             if (!resolving && OverrideDrive(dt)) return;
             int escapeMove = 0, escapeSteer = 0;
-            bool evade = TryEvadeBomb(dt, ref escapeMove, ref escapeSteer);
+            bool evade = TryEscape(dt, resolving, ref escapeMove, ref escapeSteer);
             if (escaping && !evade) think = 0;
             escaping = evade;
             if (escaping)
@@ -404,7 +471,9 @@ namespace Lunar.Bots
                 think = 0;
             }
 
-            if (!escaping && !aiming && think <= 0 && recover <= 0)
+            // A new hazard or a displaced module can invalidate a previously safe shortcut.
+            if (!escaping && !aiming && recover <= 0 &&
+                (think <= 0 || BotRoute.CrossesUnsafePortal(game, me, goalX, goalZ)))
                 Decide();
             int move = 0, turn = 0;
             bool fire = false;
@@ -430,7 +499,12 @@ namespace Lunar.Bots
                 {
                     float step = (me.range - me.spec.minimum) * dt / me.spec.chargeTime;
                     fire = me.Distance + step * .5f < aim.range;
-                    if (!fire && !CanRelease(me.Distance) && me.Distance < me.range - step)
+                    // A returning shot can cross our position as its range grows. Take the
+                    // last safe tick rather than holding through the entire danger zone.
+                    if (fire && aim.axis != 0 && me.Distance + step * 1.5f >= aim.range &&
+                        !CanRelease(Min(me.range, me.Distance + step)) && CanRelease(me.Distance))
+                        fire = false;
+                    else if (!fire && me.Distance < me.range - step && !CanRelease(me.Distance))
                         fire = true;
                 }
                 else if (me.cool <= 0 && !me.held && Abs(delta) < .021f && Abs(me.v) < (swift ? 3.8f : mobile ? 2.4f : .6f))

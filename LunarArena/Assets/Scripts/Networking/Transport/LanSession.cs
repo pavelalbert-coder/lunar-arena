@@ -7,6 +7,62 @@ namespace Lunar.Transport
     using System.Collections.Generic;
     using static Lunar.Transport.LanWire;
 
+    // Keep only the latest motion, but replay fire edges independently for each local seat.
+    internal sealed class DriveInput
+    {
+        private const float StaleSeconds = .5f; // Five missed 100 ms refreshes.
+        private const int Fire = 16, Both = Fire | (Fire << 5);
+        private readonly int[] edges = new int[2];
+        private int latest = LanRoom.Idle, blocked, cancel;
+        private float expires = float.PositiveInfinity;
+
+        internal void Reset()
+        {
+            latest = LanRoom.Idle;
+            edges[0] = edges[1] = blocked = cancel = 0;
+            expires = float.PositiveInfinity;
+        }
+
+        internal void Receive(int bits, float now)
+        {
+            expires = now + StaleSeconds;
+            blocked &= bits;
+            bits &= ~blocked;
+            for (int slot = 0; slot < 2; slot++)
+            {
+                if (((latest ^ bits) & (Fire << (5 * slot))) == 0) continue;
+                // Edges always alternate. Discard a complete pair on a long backlog.
+                if (++edges[slot] > 8) edges[slot] -= 2;
+            }
+            latest = bits;
+        }
+
+        internal void Expire(float now)
+        {
+            if (now >= expires) Cancel();
+        }
+
+        internal void Cancel()
+        {
+            // A recovered connection must not start a fresh charge from a held button.
+            blocked |= latest & Both;
+            cancel = Both;
+            edges[0] = edges[1] = 0;
+            latest = LanRoom.Idle;
+            expires = float.PositiveInfinity;
+        }
+
+        internal int Next(int slot)
+        {
+            int fire = Fire << (5 * slot);
+            int bits = latest;
+            if (edges[slot] > 0 && (--edges[slot] & 1) != 0) bits ^= fire;
+            if ((cancel & fire) == 0) return bits;
+            cancel &= ~fire;
+            return bits | LanRoom.CancelCharge;
+        }
+    }
+
     // All callbacks run on the game thread. No Unity objects are touched by socket callbacks.
     public sealed class LanSession : IDisposable
     {
@@ -42,13 +98,30 @@ namespace Lunar.Transport
         public string password;
         private Socket listener, connecting;
         private IAsyncResult pending;
-        private float since, beacon, deadline;
+        private const float LoadSeconds = 15;
+        private float since, beacon, deadline, tickTime;
         private int serial;
         private Radar radar;
         private readonly List<Link> peers = new List<Link>();
         private readonly Dictionary<Link, LanRoom.Seat[]> waiting = new Dictionary<Link, LanRoom.Seat[]>();
         private Link server;
         public int Waiting => waiting.Count;
+
+        private int ReservedSeats
+        {
+            get
+            {
+                int occupied = room.people.Count;
+                foreach (var group in waiting.Values) occupied += group.Length;
+                return occupied;
+            }
+        }
+
+        internal Listing Advertisement() => new Listing
+        {
+            name = room.name, cap = room.cap, count = ReservedSeats, locked = !string.IsNullOrEmpty(password),
+            coop = room.coop, playing = playing, joinClosed = playing && !room.late, port = port
+        };
 
         public void Listen(IPAddress bind, int portNumber, LanRoom config, bool visible, float now)
         {
@@ -219,13 +292,9 @@ namespace Lunar.Transport
                 }
 
                 p.id = ++serial;
-                p.inputBits = LanRoom.Idle;
                 if (playing)
                 {
-                    int occupied = room.people.Count;
-                    foreach (var a in waiting.Values)
-                        occupied += a.Length;
-                    if (occupied + nick.Length > room.cap - (room.coop ? 1 : 0))
+                    if (ReservedSeats + nick.Length > room.PlayerCapacity)
                     {
                         p.id = -1;
                         Reject(p, "full");
@@ -253,7 +322,7 @@ namespace Lunar.Transport
             if (kind == Msg.Drive)
             {
                 if (playing && !loading)
-                    p.inputBits = r.Number(1023);
+                    p.controls.Receive(r.Number(1023), tickTime);
                 return;
             }
 
@@ -344,6 +413,7 @@ namespace Lunar.Transport
             if (kind == Msg.Load)
             {
                 playing = loading = true;
+                deadline = tickTime + LoadSeconds;
                 GameMessage?.Invoke(kind, r);
                 p.Send(Packet(Msg.Loaded));
                 return;
@@ -366,22 +436,31 @@ namespace Lunar.Transport
                 return;
             skipRound = -1;
             playing = loading = true;
-            deadline = now + 15;
+            deadline = now + LoadSeconds;
             foreach (var p in peers)
             {
                 p.loaded = false;
-                p.inputBits = LanRoom.Idle;
+                p.controls.Reset();
             }
 
             Send(packet);
         }
 
-        public int Keys(int owner)
+        public int DriveKeys(int owner, int slot)
         {
             foreach (var p in peers)
                 if (p.id == owner)
-                    return p.inputBits;
+                    return p.controls.Next(slot);
             return LanRoom.Idle;
+        }
+
+        public void Pause(bool paused)
+        {
+            if (!Host) return;
+            // Discard input received while simulation was suspended, including buffered taps.
+            if (!paused)
+                foreach (var p in peers) p.controls.Cancel();
+            Send(Packet(Msg.Pause, w => w.Write(paused)));
         }
 
         public void Return()
@@ -406,6 +485,7 @@ namespace Lunar.Transport
         {
             if (closed)
                 return;
+            tickTime = now;
             try
             {
                 if (Host)
@@ -413,7 +493,7 @@ namespace Lunar.Transport
                     if (radar != null && now >= beacon)
                     {
                         beacon = now + .8f;
-                        radar.Advertise(new Listing{name = room.name, cap = room.cap, count = room.people.Count, locked = password.Length > 0, coop = room.coop, playing = playing, port = port});
+                        radar.Advertise(Advertisement());
                     }
 
                     for (int n = 0; n < 4 && peers.Count < 16 && listener.Poll(0, SelectMode.SelectRead); n++)
@@ -427,11 +507,13 @@ namespace Lunar.Transport
                     for (int n = peers.Count - 1; n >= 0; n--)
                     {
                         var p = peers[n];
-                        p.Pump(now, FromGuest);
+                        bool loadingPeer = loading && p.id >= 0 && !waiting.ContainsKey(p);
+                        if (loadingPeer && now > deadline && !p.loaded) p.Dispose();
+                        // A release waiting in the socket must not revive an expired charge.
+                        p.controls.Expire(now);
+                        p.Pump(now, FromGuest, loadingPeer ? deadline : 0);
                         if (closed) return;
                         if (p.id < 0 && now - p.created > 8)
-                            p.Dispose();
-                        if (loading && now > deadline && !p.loaded && !waiting.ContainsKey(p))
                             p.Dispose();
                         if (p.dead)
                         {
@@ -467,7 +549,7 @@ namespace Lunar.Transport
 
                     if (server != null)
                     {
-                        server.Pump(now, FromHost);
+                        server.Pump(now, FromHost, loading ? deadline : 0);
                         if (closed) return;
                         if (server.dead)
                         {
