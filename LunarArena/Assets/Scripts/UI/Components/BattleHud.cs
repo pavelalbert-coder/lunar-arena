@@ -97,7 +97,7 @@ namespace Lunar.Interface
                 vehicles[t.id] = portraits.Mini(t.id, t.type, paintFor(t.id), options[t.id].Pattern);
                 grayVehicles[t.id] = portraits.GrayMini(t.id);
                 traits[t.id] = t.id < options.local ? (options.en ? "PLAYER" : "HRÁČ")
-                    : GameText.BotPersonalities.Get(options.en)[match.Personalities[t.id]];
+                    : GameText.PersonalityName(match.Personalities[t.id], options.en);
                 counters[t.id] = new ScoreCounter(match.Points[t.id], match.TotalKills(t.id));
                 tankNames[t.id] = matchOptions.NameOf(t.id) ?? "";
                 panelNames[t.id] = tankNames[t.id].ToUpperInvariant();

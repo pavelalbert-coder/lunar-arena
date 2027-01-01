@@ -37,7 +37,7 @@ MonoBehaviour:
     pitRadius: 1.6
     power: 18
     structureDamage: 1
-    hp: 60
+    hp: 66
     front: 0.03
     side: 0.01
     rear: 0

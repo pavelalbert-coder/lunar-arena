@@ -2,7 +2,6 @@ using Lunar.Matches;
 using Lunar.Graphics;
 using Lunar.Interface;
 using Lunar.Settings;
-using Lunar.Sound;
 using Lunar.Storage;
 using static Lunar.Interface.ArenaUi;
 using UnityEngine;
@@ -13,13 +12,27 @@ public partial class LunarArena
 {
     private ScreenFlow screens;
     private Page page => screens.Current;
-    private void Open(Page target) => screens.Open(target);
+    private void Open(Page target)
+    {
+        if (target != page && !(settingsEdit != null && MenuNavigation.IsSettings(target)) && EditChanged && target != Page.Lost)
+        {
+            if (target == Page.Exit) AskChanges(CloseApplication, true);
+            else AskChanges(() => screens.Open(target));
+            return;
+        }
+        screens.Open(target);
+    }
     private void MainMenu() => screens.MainMenu();
     private void Lobby() => screens.Lobby();
     private void Pause() => screens.Pause();
     private void Play() => screens.Play();
     private void ContinueRound() => screens.ContinueRound();
-    private void Back() => screens.Back();
+    private void Back()
+    {
+        if (prompt != Prompt.None) CancelPrompt();
+        else if (windowExit) CancelWindowExit();
+        else screens.Back();
+    }
     private Texture2D hero, localArt, lanArt, lanIslands, orbitalBay, atlas;
     private TankPortraits portraits;
     private MenuControls widgets;
@@ -45,6 +58,7 @@ public partial class LunarArena
         ApplyProfiles();
         if (data.users.Count == 0) Open(Page.Profiles);
         mode = State.Hangar;
+        if (ReadOnly) SetPrompt(Prompt.Storage);
     }
 
     [System.NonSerialized]
@@ -71,12 +85,6 @@ public partial class LunarArena
     }
 
 
-    private void Save()
-    {
-        if (!GameAudio.Automated && guard && !guard.Silent && !diagnostics.measuring && !diagnostics.audioTest && preferences != null && data != null)
-            saves.Save(matchOptions, beforeSimulation, localCopy, preferences, data);
-    }
-
     private void Toast(string s)
     {
         status = s;
@@ -84,14 +92,20 @@ public partial class LunarArena
     }
 
     private bool windowExit, exitConfirmed;
-    private bool simulateSaveFailure;
-    private string ExitWarning => simulateSaveFailure ? GameText.SaveFailed.Get(matchOptions.en) : saves.Warning(matchOptions.en);
-
     // Keep the underlying screen intact when Windows requests a close.
     private bool RequestWindowExit()
     {
         if (exitConfirmed) return true;
-        if (windowExit || page == Page.Exit) return false;
+        if (HasPrompt)
+        {
+            if (prompt == Prompt.Storage && !SavedProfile) SetPrompt(Prompt.FirstExit);
+            return false;
+        }
+        if (EditChanged)
+        {
+            AskChanges(CloseApplication, true);
+            return false;
+        }
         if (mode == State.Fight && Online && Server) NetPause(true);
         windowExit = true;
         widgets.ResetFocus();
@@ -104,17 +118,8 @@ public partial class LunarArena
         widgets.ResetFocus();
     }
 
-    private void Quit(bool discard = false)
+    private void CloseApplication()
     {
-        if (!discard)
-        {
-            Save();
-            if (ExitWarning != null)
-            {
-                widgets.ResetFocus();
-                return;
-            }
-        }
         exitConfirmed = true;
 #if UNITY_EDITOR
         UnityEditor.EditorApplication.isPlaying = false;
@@ -126,35 +131,14 @@ public partial class LunarArena
     private void ExitDialog()
     {
         bool en = matchOptions.en;
-        string warning = ExitWarning;
-        bool failed = warning != null;
-        if (failed)
+        Panel(425, 295, 750, 310);
+        Text(460, 340, 680, 80, GameText.QuitGame.Get(en), 36, paper);
+        if (widgets.Button(500, 475, 265, 60, GameText.Cancel.Get(en))) Back();
+        else if (widgets.Button(835, 475, 265, 60, GameText.Quit.Get(en), true))
         {
-            Panel(315, 295, 970, 310);
-            Text(345, 320, 910, 70, GameText.QuitGame.Get(en), 36, paper);
-            Text(345, 390, 910, 60, warning, 20, gold);
+            if (ReadOnly || data.users.Count == 0) CloseApplication();
+            else SaveOperation(WriteKind.Exit);
         }
-        else
-        {
-            Panel(425, 295, 750, 310);
-            Text(460, 340, 680, 80, GameText.QuitGame.Get(en), 36, paper);
-        }
-
-        if (widgets.Button(failed ? 355 : 500, 475, 265, 60, GameText.Cancel.Get(en)))
-        {
-            if (windowExit) CancelWindowExit();
-            else Back();
-            return;
-        }
-        if (!failed)
-        {
-            if (widgets.Button(835, 475, 265, 60, GameText.Quit.Get(en), true)) Quit();
-            return;
-        }
-        if (!saves.ReadOnly && widgets.Button(640, 475, 250, 60, GameText.RetrySave.Get(en), true, 18))
-            Quit();
-        else if (widgets.Button(910, 475, 335, 60, GameText.QuitWithoutSaving.Get(en), false, 18))
-            Quit(discard: true);
     }
 
     private bool RoundButton(float y)
@@ -254,7 +238,7 @@ public partial class LunarArena
 
         if (EnterPressed)
         {
-            if (windowExit)
+            if (HasPrompt)
                 widgets.Activate();
             else if (mode == State.End && page == Page.Round)
                 ContinueRound();
@@ -279,16 +263,18 @@ public partial class LunarArena
 
     private void BackButton()
     {
-        if (MenuNavigation.IsSettings(page) && page != Page.Defaults)
+        if (bind >= 0)
         {
-            // Key capture has its own cancel button in place of Apply.
-            if (bind < 0)
-                Left(57, 830, 860, page == Page.Network && widgets.Editing
-                    ? LocalText("Esc použije zadané hodnoty a vrátí tě zpět.", "Esc applies the entered values and takes you back.")
-                    : LocalText("Esc použije změny a vrátí tě zpět.", "Esc applies changes and takes you back."), 18, dim);
+            if (widgets.Button(56, 828, 300, 48, LocalText("ESC   ZRUŠIT ZMĚNU", "ESC   CANCEL CHANGE")))
+            {
+                Back();
+                GUIUtility.ExitGUI();
+            }
             return;
         }
-        if (widgets.Button(56, 828, 188, 48, GameText.EscBack.Get(matchOptions.en)))
+        string back = page == Page.Results && Online && Server
+            ? LocalText("ESC   MÍSTNOST", "ESC   LOBBY") : GameText.EscBack.Get(matchOptions.en);
+        if (widgets.Button(56, 828, 188, 48, back))
         {
             Back();
             GUIUtility.ExitGUI();
@@ -303,7 +289,7 @@ public partial class LunarArena
         for (int i = 0; i < items.Length; i++)
         {
             Page q = pages[i];
-            if (widgets.Button(56 + i * w, 120, w - 6, 54, items[i], page == q))
+            if (widgets.Button(56 + i * w, 120, w - 6, 52, items[i], page == q))
                 Open(q);
         }
     }
@@ -323,7 +309,20 @@ public partial class LunarArena
             if (page == Page.Results || page == Page.Report)
                 RectFill(0,0,1600,112,navy);
         }
-        if (windowExit || page == Page.Exit)
+        if (prompt != Prompt.None)
+        {
+            // Paint the editor behind the card without registering controls or accepting input.
+            if (Event.current.type == EventType.Repaint)
+            {
+                if (page == Page.Profiles) Profiles();
+                else if (MenuNavigation.IsSettings(page)) Settings();
+                else if (page == Page.Home) Home();
+                widgets.BeginPass();
+            }
+            if (prompt == Prompt.Changes) ChangesDialog();
+            else StorageDialog();
+        }
+        else if (windowExit || page == Page.Exit)
             ExitDialog();
         else if (Online && (mode == State.Paused || mode == State.End && page == Page.Round))
             NetworkOverlay();
@@ -368,19 +367,12 @@ public partial class LunarArena
                     break;
             }
 
-        if (Time.unscaledTime < statusUntil)
+        if (!HasPrompt && Time.unscaledTime < statusUntil)
         {
             RectFill(280, 829, 775, 48, navy);
             Text(280, 829, 775, 48, status, 16, gold);
         }
 
-        // One persistent status, independent of temporary notifications.
-        string warning = saves.Warning(matchOptions.en);
-        if (warning != null && !windowExit && page != Page.Exit)
-        {
-            RectFill(380, 0, 840, 30, navy);
-            Text(380, 0, 840, 30, warning, 18, gold);
-        }
         widgets.EndPass();
     }
 
@@ -429,7 +421,13 @@ public partial class LunarArena
             }
             y += 69;
         }
-        Text(50, 854, 416, 32, "LUNAR ARENA   /   " + Application.version + "   •   " + GameText.LocalPlayLan.Get(matchOptions.en), 15, dim);
+        if (UpdateAvailable)
+        {
+            FitText(50, 854, 209, 32, "LUNAR ARENA   /   " + Application.version, 15, dim);
+            ReleaseBadge(267, 849);
+        }
+        else
+            Text(50, 854, 416, 32, "LUNAR ARENA   /   " + Application.version + "   •   " + GameText.LocalPlayLan.Get(matchOptions.en), 15, dim);
         HomeProfile();
     }
 

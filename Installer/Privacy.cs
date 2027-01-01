@@ -11,7 +11,7 @@ using System.Text;
 // Inspect the final bytes without loading or running the installer.
 public sealed class LunarPrivacy
 {
-    public Dictionary<string,string> Executables { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string,string> Files { get; } = new(StringComparer.Ordinal);
     public byte[] Uninstaller { get; private set; }
     readonly Dictionary<string,string> vendors = new(StringComparer.OrdinalIgnoreCase);
     readonly List<byte[]> personal = new();
@@ -116,7 +116,7 @@ public sealed class LunarPrivacy
             if (key == "Uninstall.exe")
             {
                 Uninstaller = content;
-                Executables.Add(key, Convert.ToHexString(SHA256.HashData(content)));
+                Files.Add(key, Convert.ToHexString(SHA256.HashData(content)));
             }
         }
         if (required.Count != 0) Reject(name,"missing resources");
@@ -138,8 +138,7 @@ public sealed class LunarPrivacy
             stream.ReadExactly(content);
             if (stream.ReadByte()!=-1) Reject(name,"entry length");
             Inspect(name,content,false,depth);
-            if (depth == 1 && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                Executables.Add(name, Convert.ToHexString(SHA256.HashData(content)));
+            if (depth == 1) Files.Add(entry.FullName, Convert.ToHexString(SHA256.HashData(content)));
         }
         if (seen.Count == 0) Reject("archive","empty");
         if (depth == 1 && (!seen.Contains("LunarArena.exe") || !seen.Contains("UnityPlayer.dll") ||

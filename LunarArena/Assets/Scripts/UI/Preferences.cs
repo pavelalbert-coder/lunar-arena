@@ -40,8 +40,9 @@ public partial class LunarArena
         Application.targetFrameRate = ApplicationLimit(preferences.fps);
         ApplyAudio();
 #if !UNITY_EDITOR
-        Screen.SetResolution(displaySelection.Width, displaySelection.Height,
-            displaySelection.Mode == 0 ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
+        if (!RunMode.Automated)
+            Screen.SetResolution(displaySelection.Width, displaySelection.Height,
+                displaySelection.Mode == 0 ? FullScreenMode.FullScreenWindow : FullScreenMode.Windowed);
 #endif
     }
 
@@ -171,23 +172,42 @@ public partial class LunarArena
         ApplyAudio();
     }
 
+    private static float SettingY(int row) => 288 + 72 * row;
+
+    private void SettingsHeader()
+    {
+        string heading = page switch
+        {
+            Page.Graphics => LocalText("Zobrazení", "Display"),
+            Page.Network => LocalText("Připojení k síti", "Network connection"),
+            Page.Game => LocalText("Ukazatele v boji", "Battle indicators"),
+            Page.Language => LocalText("Jazyk rozhraní", "Interface language"),
+            Page.Defaults => LocalText("Výchozí nastavení", "Default settings"),
+            _ => null
+        };
+        if (heading == null) return;
+        Left(78, 212, 840, heading, 23);
+        RectFill(78, 267, 848, 1, slate);
+    }
+
     private void Settings()
     {
         Title(GameText.Settings.Get(matchOptions.en));
         Tabs(MenuNavigation.Settings, GameText.GraphicsAudioControlsGameNetworkLanguageReset.Get(matchOptions.en));
-        Panel(56, 206, 892, 570);
-        Panel(974, 206, 570, 570);
+        Panel(56, 200, 892, 594);
+        Panel(974, 200, 570, 594);
+        SettingsHeader();
         float x = 90, w = 825;
         switch (page)
         {
             case Page.Graphics:
-                int resolution = SettingChoice(0, 244, GameText.Resolution.Get(matchOptions.en), displaySelection.Resolution, "1280 × 720", "1920 × 1080", "2560 × 1440", "3840 × 2160");
-                int displayMode = SettingChoice(1, 324, GameText.Display.Get(matchOptions.en), displaySelection.Mode, GameText.FullscreenWindowed.Get(matchOptions.en));
+                int resolution = SettingChoice(0, SettingY(0), GameText.Resolution.Get(matchOptions.en), displaySelection.Resolution, "1280 × 720", "1920 × 1080", "2560 × 1440", "3840 × 2160");
+                int displayMode = SettingChoice(1, SettingY(1), GameText.Display.Get(matchOptions.en), displaySelection.Mode, GameText.FullscreenWindowed.Get(matchOptions.en));
                 displaySelection.Select(resolution, displayMode);
-                preferences.quality = SettingChoice(2, 404, GameText.Quality.Get(matchOptions.en), preferences.quality, GameText.LowMediumHighUltra.Get(matchOptions.en));
-                preferences.shadows = SettingToggle(3, 484, GameText.Shadows.Get(matchOptions.en), preferences.shadows);
-                preferences.effects = SettingToggle(4, 564, GameText.ParticleEffects.Get(matchOptions.en), preferences.effects);
-                preferences.fps = SettingChoice(5, 644, GameText.FpsCap.Get(matchOptions.en), preferences.fps, "30", "60", "120", "144", GameText.Unlimited.Get(matchOptions.en));
+                preferences.quality = SettingChoice(2, SettingY(2), GameText.Quality.Get(matchOptions.en), preferences.quality, GameText.LowMediumHighUltra.Get(matchOptions.en));
+                preferences.shadows = SettingToggle(3, SettingY(3), GameText.Shadows.Get(matchOptions.en), preferences.shadows);
+                preferences.effects = SettingToggle(4, SettingY(4), GameText.ParticleEffects.Get(matchOptions.en), preferences.effects);
+                preferences.fps = SettingChoice(5, SettingY(5), GameText.FpsCap.Get(matchOptions.en), preferences.fps, "30", "60", "120", "144", GameText.Unlimited.Get(matchOptions.en));
 
                 break;
             case Page.Audio:
@@ -198,62 +218,49 @@ public partial class LunarArena
                 ActionBindings();
                 break;
             case Page.Game:
-                matchOptions.hideTankNames = !SettingToggle(0, 244, GameText.TankPlayerName.Get(matchOptions.en), !matchOptions.hideTankNames);
-                matchOptions.health = SettingToggle(1, 324, GameText.TankHealth.Get(matchOptions.en), matchOptions.health);
-                matchOptions.bars = SettingToggle(2, 404, GameText.GunStatus.Get(matchOptions.en), matchOptions.bars);
+                matchOptions.hideTankNames = !SettingToggle(0, SettingY(0), GameText.TankPlayerName.Get(matchOptions.en), !matchOptions.hideTankNames);
+                matchOptions.health = SettingToggle(1, SettingY(1), GameText.TankHealth.Get(matchOptions.en), matchOptions.health);
+                matchOptions.bars = SettingToggle(2, SettingY(2), GameText.GunStatus.Get(matchOptions.en), matchOptions.bars);
 
                 break;
             case Page.Network:
-                HighlightSetting(0, 255, 0);
-                preferences.room = widgets.InputBox(x, 255, w, GameText.RoomName.Get(matchOptions.en), preferences.room);
+                HighlightSetting(0, SettingY(0), 0);
+                preferences.room = widgets.InputBox(x, SettingY(0), w, GameText.RoomName.Get(matchOptions.en), preferences.room);
                 if (settingFocus == 0) SetCaption(GameText.RoomName.Get(matchOptions.en), preferences.room);
-                HighlightSetting(1, 339, 0);
-                preferences.port = widgets.InputBox(x, 339, w, "Port", preferences.port, 5);
+                HighlightSetting(1, SettingY(1), 0);
+                preferences.port = widgets.InputBox(x, SettingY(1), w, "Port", preferences.port, 5);
                 if (settingFocus == 1) SetCaption("Port", preferences.port);
-                preferences.adapter = SettingChoice(2, 423, GameText.Adapter.Get(matchOptions.en), preferences.adapter, GameText.Automatic.Get(matchOptions.en), "Ethernet", "Wi-Fi");
-                preferences.visible = SettingToggle(3, 507, GameText.VisibleOnLan.Get(matchOptions.en), preferences.visible);
+                preferences.adapter = SettingChoice(2, SettingY(2), GameText.Adapter.Get(matchOptions.en), preferences.adapter, GameText.Automatic.Get(matchOptions.en), "Ethernet", "Wi-Fi");
+                preferences.visible = SettingToggle(3, SettingY(3), GameText.VisibleOnLan.Get(matchOptions.en), preferences.visible);
+                InternetSettings();
+                if (!ValidNetwork)
+                    Left(280, 828, 650, string.IsNullOrWhiteSpace(preferences.room)
+                        ? LocalText("Zadej název místnosti.", "Enter a room name.")
+                        : GameText.UsePort1To65535.Get(matchOptions.en), 18, gold);
 
                 break;
             case Page.Language:
-                matchOptions.en = SettingChoice(0, 253, GameText.Language.Get(matchOptions.en), matchOptions.en ? 1 : 0, GameText.CzechName, GameText.EnglishName) == 1;
+                matchOptions.en = SettingChoice(0, SettingY(0), GameText.Language.Get(matchOptions.en), matchOptions.en ? 1 : 0, GameText.CzechName, GameText.EnglishName) == 1;
                 break;
             case Page.Defaults:
-                Left(x, 267, w, GameText.RestorePreferencesProfilesWillBeKept.Get(matchOptions.en), 22);
-                if (widgets.Button(x, 355, w, 58, GameText.RestoreDefaults.Get(matchOptions.en), true))
+                Left(x, SettingY(0), w, GameText.RestorePreferencesProfilesWillBeKept.Get(matchOptions.en), 22);
+                if (widgets.Button(x, SettingY(1), w, 58, GameText.RestoreDefaults.Get(matchOptions.en), true))
                 {
                     preferences = new Preferences();
                     displaySelection = new DisplaySelection(preferences);
-                    var defaults = new MatchOptions();
-                    matchOptions.health = defaults.health;
-                    matchOptions.bars = defaults.bars;
-                    matchOptions.hideTankNames = defaults.hideTankNames;
-                    matchOptions.en = defaults.en;
-                    matchOptions.keys = defaults.keys;
-                    ApplySettings();
+                    CopyControls(new MatchOptions(), matchOptions);
+                    ApplyAudio();
                     Open(Page.Graphics);
+                    return;
                 }
 
                 break;
         }
 
         if (page != Page.Keys) SettingsPreview();
-        if (bind >= 0)
-        {
-            if (widgets.Button(56, 828, 300, 48, LocalText("ESC   ZRUŠIT ZMĚNU", "ESC   CANCEL CHANGE")))
-                Back();
-            return;
-        }
-        if (widgets.Button(1210, 827, 334, 57, GameText.ApplyBack.Get(matchOptions.en), true))
-        {
-            if (localCopy != null) localCopy.hideTankNames = matchOptions.hideTankNames;
-            ApplySettings();
-            if (mode == State.Paused)
-            {
-                Save();
-                Open(Page.Pause);
-            }
-            else
-                MainMenu();
-        }
+        if (bind >= 0) return;
+        if (page != Page.Network && !ValidNetwork)
+            Left(280, 828, 650, LocalText("Zkontroluj nastavení sítě.", "Check the network settings."), 18, gold);
+        SaveButton();
     }
 }

@@ -1,4 +1,4 @@
-# Lunar Arena 1.2.0
+# Lunar Arena 1.3.0
 
 **Windows x64** · Up to 8 tanks · Local & LAN · English & Czech
 
@@ -8,9 +8,9 @@ Lunar Arena is a Windows tank game for up to eight tanks. Play a local duel, tea
 
 ![Eight tanks battle across six arenas in 4v4 Chaos, with flying crates and chain explosions](Docs/Media/LunarArena-Chaos.gif)
 
-*Six arenas in 13 seconds. Development footage from the 1.1.0 update.*
+*Six arenas in 13 seconds. Recorded in Lunar Arena 1.3.0 with eight NPCs and Chaos physics.*
 
-**New in 1.2.0** · NPCs plan safer escapes and check for friendly fire. [Set up both players' controls](Docs/PLAYING.md#controls), follow the score between the two teams and [find a LAN room](Docs/PLAYING.md#lan-play) with enough space for your players.
+**New in 1.3.0** · Try the rebalanced tanks and pick from six NPC ranks and seven personalities. [See how the ranks work](Docs/PLAYING.md#build-a-match), compare tanks in the hangar or [check for new versions](Docs/PLAYING.md#updates-and-saves) from Network settings.
 
 ## Play
 
@@ -24,13 +24,13 @@ Update every computer in a LAN match to the same version. Close all game windows
 
 ## Verify a Windows download
 
-The 1.2.0 downloads are unsigned. Windows may show **Unknown publisher** or a SmartScreen warning. Keep Windows security protections enabled. Compare the output below with the matching SHA-256 value on the release page and in the accompanying `.sha256` file.
+The 1.3.0 downloads are unsigned. Windows may show **Unknown publisher** or a SmartScreen warning. Keep Windows security protections enabled. Compare the output below with the matching SHA-256 value on the release page and in the accompanying `.sha256` file.
 
 Open PowerShell in the download folder and run the line for your file. These commands only read the downloaded file.
 
 ~~~powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.2.0-Setup.exe | Select-Object -ExpandProperty Hash
-Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.2.0-Windows-x64.zip | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.3.0-Setup.exe | Select-Object -ExpandProperty Hash
+Get-FileHash -Algorithm SHA256 -LiteralPath .\LunarArena-1.3.0-Windows-x64.zip | Select-Object -ExpandProperty Hash
 ~~~
 
 <details>

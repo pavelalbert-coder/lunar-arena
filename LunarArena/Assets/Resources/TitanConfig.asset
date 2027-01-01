@@ -28,7 +28,7 @@ MonoBehaviour:
     minimum: 3.2
     maximum: 36
     chargeTime: 1.65
-    reload: 3.4
+    reload: 3.25
     shellSpeed: 24
     spread: 1
     blast: 2.15

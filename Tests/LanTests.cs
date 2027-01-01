@@ -163,6 +163,41 @@ class LanTests
             "held fire with periodic refresh matches local range on both seats");
     }
 
+    private static void CheckResumeInput()
+    {
+        var client = new LanReplication();
+        var server = new DriveInput();
+        var game = new Duel(0, 1, new Field(), new[]{Spec.Default(0), Spec.Default(1)}, 90);
+        float time = 0;
+        void Drive(bool fireOne, bool fireTwo, bool paused = false)
+        {
+            time += .12f;
+            int keys = paused ? LanRoom.Idle :
+                LanRoom.Input(1, 0, fireOne) | (LanRoom.Input(-1, 0, fireTwo) << 5);
+            byte[] packet = client.Drive(time, keys);
+            server.Receive(BitConverter.ToInt32(packet, packet.Length - sizeof(int)), time);
+            if (paused) return;
+            for (int i = 0; i < 2; i++) LanRoom.Drive(game, i, server.Next(i), i, .01f);
+        }
+
+        Drive(true, true);
+        Check(game.tanks.All(t => t.loading), "both guest fire buttons held before pause");
+        Drive(true, true, paused: true);
+        server.Cancel();
+        client.Resume();
+        Drive(true, true);
+        Drive(true, true);
+        Check(game.tanks.All(t => !t.loading && t.fired == 0) && game.tanks[0].v > 0 && game.tanks[1].v < 0,
+            "resume blocks both held fire buttons but keeps motion");
+        Drive(false, true);
+        Drive(true, true);
+        Check(game.tanks[0].loading && !game.tanks[1].loading, "guest fire buttons rearm independently");
+        Drive(false, false);
+        Drive(false, true);
+        Drive(false, false);
+        Check(game.tanks.All(t => t.fired == 1), "only deliberate presses fire after a host pause");
+    }
+
     private static void CheckLoadingDeadline(int delay, bool disconnect = false)
     {
         using (var h = new LanSession { names = new[]{"Host"}, password = "" })
@@ -226,17 +261,58 @@ class LanTests
         Check(lobby.Add(0, new[]{"Pilot"}) && lobby.Add(1, pair), "two case variants joined");
         string first = lobby.people[lobby.Index(1,0)].name;
         string second = lobby.people[lobby.Index(1,1)].name;
-        Check(first == "pilot 2" && second == "PILOT 3" && lobby.UpdateProfiles(1, pair) &&
+        Check(first == "pilot 2" && second == "PILOT 3" && lobby.UpdateProfiles(1, pair, out bool changed) && !changed &&
             lobby.people[lobby.Index(1,0)].name == first && lobby.people[lobby.Index(1,1)].name == second &&
             pair[0].name == "pilot" && pair[1].name == "PILOT", "stable room aliases leave local profiles intact");
         Check(lobby.Add(2, new[]{"ABCDEFGHIJKL","abcdefghijkl"}) &&
             lobby.people[lobby.Index(2,1)].name.Length <= 12, "room alias fits the wire label");
+        lobby.people.RemoveAll(p => p.owner == 0);
+        Check(lobby.UpdateProfiles(1, pair, out bool restored) && restored &&
+            lobby.people[lobby.Index(1,0)].name == "pilot" && lobby.people[lobby.Index(1,1)].name == "PILOT 2",
+            "a freed room alias restores the original nickname");
+    }
+
+    private static void CheckGuestEditing()
+    {
+        int revision = host.room.revision;
+        host.UpdateProfiles(host.profiles);
+        guest.UpdateProfiles(guest.profiles);
+        bool confirmed = false;
+        guest.Changed = () => confirmed = true;
+        guest.Ready(true); // The room echo follows both profile messages.
+        Until(() => confirmed, "unchanged profile updates processed");
+        guest.Changed = null;
+        Check(host.room.revision == revision && guest.room.revision == revision &&
+            host.room.CanStart && guest.room.CanStart, "identical profiles preserve room readiness");
+
+        int opens = 0;
+        guest.EditWhenUnready(() => opens++);
+        Check(opens == 0, "ready guest waits for host before editing");
+        Until(() => opens == 1 && !host.room.CanStart && !guest.room.CanStart, "unready confirmation opens editor");
+        host.Load(Packet(Msg.Load), now);
+        Check(!host.playing, "confirmed editor blocks a racing launch");
+        guest.Ready(true);
+        guest.EditWhenUnready(() => opens++);
+        Check(opens == 1, "pending readiness also defers editor");
+        Until(() => opens == 2 && !host.room.CanStart, "editor waits through the in-flight readiness echo");
+        guest.EditWhenUnready(() => opens++);
+        Check(opens == 3, "already unready guest edits immediately");
+        guest.Ready(true);
+        Until(() => guest.room.CanStart && host.room.CanStart, "both ready before color change");
+        guest.profiles[0].color = 5;
+        guest.UpdateProfiles(guest.profiles);
+        Until(() => guest.room.revision == revision + 1 && guest.room.people[guest.room.Index(guest.id,0)].color == 5,
+            "color change reaches the roster");
+        Check(!host.room.CanStart && !guest.room.CanStart, "color change resets readiness");
+        guest.Ready(true);
+        Until(() => guest.room.CanStart && host.room.CanStart, "ready after color change");
     }
 
     private static void Main()
     {
         CheckRoomIdentity();
         CheckBufferedInput();
+        CheckResumeInput();
         foreach (int delay in new[]{9, 11, 15, 16}) CheckLoadingDeadline(delay);
         CheckLoadingDeadline(1, disconnect: true);
         CheckDiagnostics();
@@ -314,6 +390,7 @@ class LanTests
         Until(() => host.room.people[2].pattern == 2 && guest.room.people[2].color == 6 && guest.room.people[2].icon == 7 && host.room.people[2].model == 2, "remote tank and skin");
         guest.Ready(true);
         Until(() => guest.room.CanStart && host.room.CanStart, "ready check");
+        CheckGuestEditing();
         host.Sync();
         Until(() => !guest.room.CanStart, "ready reset");
         guest.Ready(true);
@@ -335,8 +412,11 @@ class LanTests
 
         ;
         guest.Started = () => running = true;
+        bool lateEditor = false;
+        guest.EditWhenUnready(() => lateEditor = true);
         host.Load(Packet(Msg.Load, w => w.Write(81)), now);
         Until(() => running && !host.loading, "load barrier");
+        Check(!lateEditor, "start before withdrawal cancels editor");
         host.Send(Packet(Msg.HoldRound, w => w.Write(2)));
         Until(() => heldRound == 2, "host holds the round countdown");
         guest.Send(Packet(Msg.SkipRound, w => w.Write(2)));
@@ -405,6 +485,7 @@ class LanTests
         Check(events > 0 && remote.holes.Count > 0 && remote.supply != null && remote.gate != null && remote.mines.Count == 1, "400 gameplay snapshots, craters, mines, portal, drops and FX");
         host.Return();
         Until(() => late.room != null && guest.room.people.Count == 4, "admit on return");
+        Check(!lateEditor, "cancelled edit does not reopen on return");
         host.Kick(late.id);
         Until(() => late.closed && guest.room.people.Count == 3, "kick");
         host.Load(Packet(Msg.Load, w => w.Write(81)), now);

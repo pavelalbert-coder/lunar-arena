@@ -11,7 +11,7 @@ namespace Lunar.Transport
     internal sealed class DriveInput
     {
         private const float StaleSeconds = .5f; // Five missed 100 ms refreshes.
-        private const int Fire = 16, Both = Fire | (Fire << 5);
+        private const int Fire = 16;
         private readonly int[] edges = new int[2];
         private int latest = LanRoom.Idle, blocked, cancel;
         private float expires = float.PositiveInfinity;
@@ -26,8 +26,7 @@ namespace Lunar.Transport
         internal void Receive(int bits, float now)
         {
             expires = now + StaleSeconds;
-            blocked &= bits;
-            bits &= ~blocked;
+            bits = LanRoom.WaitForRelease(bits, ref blocked);
             for (int slot = 0; slot < 2; slot++)
             {
                 if (((latest ^ bits) & (Fire << (5 * slot))) == 0) continue;
@@ -45,8 +44,8 @@ namespace Lunar.Transport
         internal void Cancel()
         {
             // A recovered connection must not start a fresh charge from a held button.
-            blocked |= latest & Both;
-            cancel = Both;
+            blocked |= latest & LanRoom.FireButtons;
+            cancel = LanRoom.FireButtons;
             edges[0] = edges[1] = 0;
             latest = LanRoom.Idle;
             expires = float.PositiveInfinity;
@@ -101,6 +100,8 @@ namespace Lunar.Transport
         private const float LoadSeconds = 15;
         private float since, beacon, deadline, tickTime;
         private int serial;
+        private int pendingReadyRevision = -1;
+        private Action pendingProfileEdit;
         private Radar radar;
         private readonly List<Link> peers = new List<Link>();
         private readonly Dictionary<Link, LanRoom.Seat[]> waiting = new Dictionary<Link, LanRoom.Seat[]>();
@@ -206,6 +207,11 @@ namespace Lunar.Transport
                 Sync(false);
                 return;
             }
+            if (value && slot == 0)
+            {
+                if (pendingProfileEdit != null || pendingReadyRevision == room.revision) return;
+                pendingReadyRevision = room.revision;
+            }
             Send(Packet(Msg.Ready, w =>
             {
                 w.Write(value);
@@ -214,13 +220,44 @@ namespace Lunar.Transport
             }));
         }
 
+        private bool LocalReady => room.people[room.Index(id, 0)].ready;
+
+        // A ready request can be in flight while the displayed roster is still unready.
+        // Wait for the host to withdraw readiness before letting a guest change a profile.
+        internal void EditWhenUnready(Action open)
+        {
+            if (room == null || playing || closed) return;
+            if (Host || (!LocalReady && pendingReadyRevision < 0))
+            {
+                open();
+                return;
+            }
+            pendingProfileEdit = open;
+            Ready(false);
+        }
+
+        private void ConfirmReadiness()
+        {
+            bool ready = LocalReady;
+            if (ready || pendingReadyRevision != room.revision) pendingReadyRevision = -1;
+            if (ready || pendingReadyRevision >= 0 || pendingProfileEdit == null) return;
+            var open = pendingProfileEdit;
+            pendingProfileEdit = null;
+            open();
+        }
+
+        private void ApplyProfiles(int owner, LanRoom.Seat[] updated)
+        {
+            if (room.UpdateProfiles(owner, updated, out bool changed) && changed) Sync();
+        }
+
         public void UpdateProfiles(LanRoom.Seat[] updated)
         {
             if (room == null || playing || updated.Length != profiles.Length) return;
             profiles = updated;
             if (Host)
             {
-                if (room.UpdateProfiles(0, updated)) Sync();
+                ApplyProfiles(0, updated);
                 return;
             }
             Send(Packet(Msg.ProfileUpdate, w =>
@@ -339,7 +376,7 @@ namespace Lunar.Transport
             {
                 var updated = new LanRoom.Seat[r.Number(2, 1)];
                 for (int i = 0; i < updated.Length; i++) updated[i] = LanRoom.Seat.ReadProfile(r);
-                if (room.UpdateProfiles(p.id, updated)) Sync();
+                ApplyProfiles(p.id, updated);
                 return;
             }
             if (kind == Msg.Ready)
@@ -394,10 +431,11 @@ namespace Lunar.Transport
             if (kind == Msg.Room && !playing)
             {
                 room = LanRoom.Read(r);
-                if (room.Slots(id) != profiles.Length)
+                if (room.Slots(id) != profiles.Length || room.Index(id, 0) < 0)
                     throw new InvalidDataException();
                 ReadRules?.Invoke(r);
                 Changed?.Invoke();
+                ConfirmReadiness();
                 return;
             }
 
@@ -412,6 +450,8 @@ namespace Lunar.Transport
 
             if (kind == Msg.Load)
             {
+                pendingProfileEdit = null;
+                pendingReadyRevision = -1;
                 playing = loading = true;
                 deadline = tickTime + LoadSeconds;
                 GameMessage?.Invoke(kind, r);
@@ -573,6 +613,7 @@ namespace Lunar.Transport
             if (closed)
                 return;
             closed = true;
+            pendingProfileEdit = null;
             listener?.Close();
             radar?.Dispose();
             server?.Dispose();

@@ -35,7 +35,10 @@ namespace Lunar.Matches
             {
                 Models[i] = opt[i].Model == GameRules.RandomModel ? Random.Range(0, GameRules.ModelCount) : opt[i].Model;
                 Skills[i] = opt[i].Skill == GameRules.RandomSkill ? Random.Range(0, GameRules.RandomSkill) : opt[i].Skill;
-                Personalities[i] = opt[i].Style == GameRules.RandomStyle ? Random.Range(0, GameRules.RandomStyle) : opt[i].Style;
+                int style = GameRules.NormalizePersonality(opt[i].Style);
+                Personalities[i] = style == GameRules.RandomStyle
+                    ? GameRules.PersonalityAt(Random.Range(0, GameRules.PersonalityCount))
+                    : style;
             }
         }
 
@@ -124,8 +127,7 @@ namespace Lunar.Matches
             var bombs = bonuses[MatchOptions.Bombs];
             f.bombs = bombs.enabled;
             f.bombInterval = bombs.Interval;
-            f.initialMines = opt.mines == 0 ? 0 : opt.mines == 1 ? 2 : opt.mines == 2 ? 4 : 5;
-            f.mines = f.initialMines > 0;
+            f.ConfigureMines(opt.mines);
             f.frequency = Max(.65f, 1 - (opt.Count - 2) * .06f);
             var models = new int[opt.Count];
             for (int i = 0; i < models.Length; i++)

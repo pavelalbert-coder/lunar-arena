@@ -44,7 +44,7 @@ namespace Lunar.Network
             {
                 match.Models[i] = r.Number(GameRules.ModelCount-1);
                 match.Skills[i] = r.Number(GameRules.RandomSkill - 1);
-                match.Personalities[i] = r.Number(GameRules.RandomStyle - 1);
+                match.Personalities[i] = GameRules.NormalizePersonality(r.Number(GameRules.RandomStyle - 1));
             }
         }
     }

@@ -7,7 +7,7 @@ namespace Lunar.Bots
     // Test-only access. No steering shortcuts in the runtime pilot.
     public sealed partial class BotPilot
     {
-        private static BotPilot Pilot(TankModel model, Personality style = Personality.Balanced, Difficulty skill = Difficulty.Veteran)
+        private static BotPilot Pilot(TankModel model, Personality style = Personality.Balanced, Difficulty skill = Difficulty.Sergeant)
         {
             var specs = Enumerable.Range(0, GameRules.ModelCount).Select(Spec.Default).ToArray();
             var field = new Field { mines = false, gates = false, drops = false };
@@ -53,7 +53,7 @@ namespace Lunar.Bots
             }
             var bomb = d.bomb = new Duel.Bomb { x=1, z=0, tiles=3 };
             var squad = new BotPilot[models.Length];
-            var bot = squad[0] = new BotPilot(d,0,(int)Difficulty.Veteran,(int)Personality.Balanced,42,squad);
+            var bot = squad[0] = new BotPilot(d,0,(int)Difficulty.Sergeant,(int)Personality.Balanced,42,squad);
             int previous = 0, flips = 0, worst = 0;
             float distance = 0;
             for (int tick=0; tick<7*120 && d.bomb!=null; tick++)
@@ -127,7 +127,7 @@ namespace Lunar.Bots
             int orion = (int)TankModel.Orion;
             var d = new Duel(new[]{orion,orion,orion}, 2, new Field { physics=PhysicsLevel.Standard }, specs, 42);
             var squad = new BotPilot[3];
-            var p = squad[0] = new BotPilot(d,0,(int)Difficulty.Legend,(int)Personality.Balanced,42,squad);
+            var p = squad[0] = new BotPilot(d,0,(int)Difficulty.General,(int)Personality.Balanced,42,squad);
             p.me.x = -14;
             p.me.z = 0;
             var ally = d.tanks[1];
@@ -159,12 +159,55 @@ namespace Lunar.Bots
             Check(!p.CanRelease(24), "an early collision preserves the moving shooter's safety buffer");
         }
 
+        private static void VerifyAllySpeed(bool boost)
+        {
+            var specs = Enumerable.Range(0, GameRules.ModelCount).Select(Spec.Default).ToArray();
+            int orion = (int)TankModel.Orion;
+            var field = new Field(13) { physics = PhysicsLevel.Standard, drops = false };
+            var d = new Duel(new[]{orion,(int)TankModel.Swift,orion}, 2, field, specs, 42);
+            var p = new BotPilot(d, 0, (int)Difficulty.General, (int)Personality.Balanced, 42, new BotPilot[3]);
+            p.me.x = -14;
+            p.me.z = 0;
+            p.me.loading = p.me.held = true;
+            p.me.charge = (24 - p.me.spec.minimum) * p.me.spec.chargeTime / (p.me.range - p.me.spec.minimum);
+            var ally = d.tanks[1];
+            ally.angle = 0;
+            ally.v = ally.vz = ally.spec.forward;
+            ally.x = 10;
+            ally.z = -11.6f;
+            ally.boost = boost ? 8 : 0;
+            Check(p.CanRelease(24) == !boost, "project Swift's ground speed with boost=" + boost);
+            p.aim = new Aim { x = 10, range = 24 };
+            p.AimAwayFromAlly();
+            Check((p.aim.z > 0) == boost, "only shift aim for the ally approaching the blast");
+
+            // Force the shot with normal spread to check the hazard independently of the decision.
+            const float dt = 1f / 120;
+            d.Drive(0, 0, 0, false, dt);
+            for (int i = 0; i < 180 && d.shots.Count > 0; i++)
+                MatchEngine.Advance(d, dt, (id, h) => { if (id == 1) d.Drive(1, 1, 0, false, h); });
+            Check(p.me.fired == 1 && d.shots.Count == 0 && (ally.hp < ally.spec.hp) == boost,
+                "only boosted Swift enters the actual blast");
+
+            ally.z = -4.1f;
+            ally.x = 10;
+            ally.boost = ally.limp = 0;
+            ally.vx = 0;
+            ally.vz = ally.spec.forward;
+            Check(p.CanRelease(24), "unhindered Swift passes the blast before impact");
+            ally.limp = 2;
+            Check(!p.CanRelease(24), "damaged tracks slow Swift inside the blast");
+            ally.limp = 0;
+            field.Add(18, 4, Field.Kind.Mud);
+            Check(!p.CanRelease(24), "mud slows Swift inside the blast");
+        }
+
         private static void VerifySpreadClearance()
         {
             var specs = Enumerable.Range(0, GameRules.ModelCount).Select(Spec.Default).ToArray();
             int orion = (int)TankModel.Orion;
             var d = new Duel(new[]{orion,orion,orion}, 2, new Field(13), specs, 42);
-            var p = new BotPilot(d, 0, (int)Difficulty.Legend, (int)Personality.Balanced, 42, new BotPilot[3]);
+            var p = new BotPilot(d, 0, (int)Difficulty.General, (int)Personality.Balanced, 42, new BotPilot[3]);
             p.me.x = -14;
             p.me.z = 0;
             p.me.loading = true;
@@ -196,7 +239,7 @@ namespace Lunar.Bots
 
         private static void VerifyGroundSpeedLead()
         {
-            var p = Pilot(TankModel.Orion, skill: Difficulty.Legend);
+            var p = Pilot(TankModel.Orion, skill: Difficulty.General);
             p.me.x = -11;
             p.me.z = 0;
             p.me.loading = true;
@@ -229,7 +272,7 @@ namespace Lunar.Bots
 
         private static void VerifyBankCorner()
         {
-            var p = Pilot(TankModel.Orion, skill: Difficulty.Legend);
+            var p = Pilot(TankModel.Orion, skill: Difficulty.General);
             p.me.x = -.9f;
             p.me.z = -.5f;
             p.enemy.x = p.enemy.z = 6;
@@ -285,25 +328,97 @@ namespace Lunar.Bots
                 pair.game.shots.Reverse();
             }
 
-            foreach (var skill in new[]{Difficulty.Soldier,Difficulty.Veteran})
+            foreach (var skill in new[]{Difficulty.Corporal,Difficulty.Sergeant})
             {
                 var p = Pilot(TankModel.Orion, skill:skill);
                 p.me.x = .94f;
                 p.me.z = 1.87f;
                 p.game.shots.Add(new Duel.Shell { x=-8.2f, z=.4f, dx=1, left=8.04f, owner=1 });
-                Check(p.Threat(out _,out _) == (skill==Difficulty.Veteran), "unshielded threat " + skill);
+                Check(p.Threat(out _,out _) == (skill==Difficulty.Sergeant), "unshielded threat " + skill);
                 p.field.Add(9,4,Field.Kind.Steel);
                 Check(!p.Threat(out _,out _), "steel shields a nearby blast " + skill);
             }
         }
 
+        private static void VerifyChargeTiming(Difficulty skill, float openingSeconds, TankModel model = TankModel.Kestrel)
+        {
+            const float dt = 1f / GameRules.SubstepsPerSecond;
+            // A mobile hull recalculates its range while charging. Keep the shot stationary
+            // and remove weapon spread so the release time can be checked independently.
+            var p = Pilot(model, Personality.Sniper, skill);
+            p.me.spec.spread = 0;
+            p.me.x = -7;
+            p.enemy.x = 7;
+            p.me.z = p.enemy.z = 0;
+            Check(p.PlanShot(), "clear training shot " + skill);
+            float range = p.aim.range;
+            float intended = Len(p.aim.x - p.me.x, p.aim.z - p.me.z);
+            float rate = (p.me.range - p.me.spec.minimum) / p.me.spec.chargeTime;
+            p.Adjust();
+            Check(p.aim.range == range && (openingSeconds == 0 ? range == intended :
+                range != intended && Math.Abs(range - intended) <= rate * .05f), "stable release timing " + skill);
+
+            p.aiming = true;
+            p.me.angle = p.aim.angle;
+            int ticks = 0;
+            while (!p.me.loading && ticks < GameRules.SubstepsPerSecond * 2)
+            {
+                p.Step(dt);
+                ticks++;
+            }
+            Check(p.me.loading && Math.Abs((ticks - 1) * dt - openingSeconds) < 1.1f * dt,
+                "opening delay after alignment " + skill);
+            while (p.me.loading && ticks++ < GameRules.SubstepsPerSecond * 4) p.Step(dt);
+            Check(p.game.shots.Count == 1 && Math.Abs(p.game.shots[0].total - range) <= rate * dt,
+                "release within one simulation step " + skill);
+            float followUp = openingSeconds > 0 && model != TankModel.Swift ? .15f : 0;
+            Check(p.PlanShot() && p.chargeDelaySeconds == followUp, $"follow-up delay {model} {skill}");
+        }
+
+        private static void VerifyCombatStyles()
+        {
+            var balanced = Pilot(TankModel.Orion);
+            var sniper = Pilot(TankModel.Orion, Personality.Sniper);
+            var tactician = Pilot(TankModel.Orion, Personality.Tactician);
+            var aggressor = Pilot(TankModel.Orion, Personality.Aggressor);
+            Check(aggressor.ideal < balanced.ideal && balanced.ideal < tactician.ideal &&
+                tactician.ideal < sniper.ideal, "close, mid-range, cover and long-range spacing");
+            Check(sniper.PlanShot() && balanced.PlanShot() &&
+                Math.Abs(sniper.noiseX) < Math.Abs(balanced.noiseX) && sniper.noiseX != 0,
+                "Sniper reduces direct aiming error without eliminating it");
+            sniper.enemy.vz = balanced.enemy.vz = 1;
+            Check(sniper.Estimate(0, 0, 0, 0).z > balanced.Estimate(0, 0, 0, 0).z,
+                "Sergeant Sniper leads a moving target further");
+            tactician.me.cool = 1;
+            tactician.Navigate();
+            Check(tactician.Action == Task.Cover, "Tactician seeks cover early in the reload");
+            tactician.me.cool = .6f;
+            tactician.Navigate();
+            Check(tactician.Action == Task.Flank, "Tactician leaves cover before the next shot");
+
+            var rookie = Pilot(TankModel.Orion, Personality.Balanced, Difficulty.Recruit);
+            rookie.me.hp = 30;
+            rookie.wait = 0;
+            rookie.game.supply = new Duel.Drop { kind = Duel.Bonus.Repair, eta = 0, x = rookie.me.x + 5 };
+            rookie.Decide();
+            Check(rookie.aiming, "a Recruit who ignores pickups does not wait for a repair");
+        }
+
         private static void Main()
         {
+            VerifyChargeTiming(Difficulty.Recruit, .8f);
+            VerifyChargeTiming(Difficulty.Private, .5f);
+            VerifyChargeTiming(Difficulty.Corporal, 0);
+            VerifyChargeTiming(Difficulty.Recruit, .8f, TankModel.Swift);
+            VerifyChargeTiming(Difficulty.Private, .5f, TankModel.Swift);
+            VerifyCombatStyles();
             VerifyGroundSpeedLead();
             VerifyBankCorner();
             VerifyThreats();
             VerifySpreadClearance();
             VerifyFriendlyFire();
+            VerifyAllySpeed(false);
+            VerifyAllySpeed(true);
             VerifyClearance();
             VerifyEscapeRetry();
             var models = new[]{TankModel.Swift,TankModel.Kestrel,TankModel.Orion,TankModel.Bastion,TankModel.Titan};

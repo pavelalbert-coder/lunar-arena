@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Build,
     [Parameter(Mandatory)][string]$Output,
-    [ValidateSet('CS','EN')][string]$Language = 'CS'
+    [ValidateSet('CS','EN')][string]$Language = 'CS',
+    [ValidateSet(720,1080)][int]$Height = 720
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Workspace.ps1"
@@ -10,8 +11,12 @@ $ErrorActionPreference = 'Stop'
 
 function Assert-LunarCapture([string]$Folder, [string]$Language, [int]$Width, [int]$Height) {
     $lines = Get-Content -LiteralPath (Join-Path $Folder 'check.log')
+    Assert-LunarPlayerLog $lines "UI capture $Language"
     foreach ($marker in 'SILENT TEST ACTIVE',"UI LANGUAGE $Language",'HOME CHECK OK','PROFILE CHECK OK',
-                         'LAN BROWSER CHECK OK','BINDING CANCEL CHECK OK','RESULT VIEWS CHECK OK','EXIT SAVE CHECK OK','UI CHECK OK') {
+                         'LAN BROWSER CHECK OK','BINDING CANCEL CHECK OK','RESULT VIEWS CHECK OK','EXIT SAVE CHECK OK',
+                         'PROFILE EDIT AND RETRY CHECK OK','FIRST PROFILE GATE CHECK OK','READ ONLY PROFILE CHECK OK',
+                         'SETTINGS DRAFT CHECK OK','UPDATE UI CHECK OK','PAUSE TEXT INPUT CHECK OK',
+                         'PAUSE SETTINGS CHECK OK','UI CHECK OK') {
         if ($lines -cnotcontains $marker) { throw "Capture failed at $marker" }
     }
 
@@ -20,6 +25,8 @@ function Assert-LunarCapture([string]$Folder, [string]$Language, [int]$Width, [i
     $screens = @(
         'Home','Local','LAN','Host','Browse','Join','IP','Timeout','Hangar','Compare',
         'Profiles','Unassigned','FirstProfile','One-Profiles','One-Local','One-Host','One-IP',
+        'ProfileChanged','ProfileLeave','Busy','ReadOnly','ReadOnlyLeave','ProfileFailure','FirstProfileFailure',
+        'SettingsChanged','SettingsLeave','PausedLeave','NetworkUpdate','HomeUpdate',
         'Rotated','Striped','Stats','TankStats','History','Graphics','Audio','Keys','KeysEdit',
         'Game','Charge','Reload','Network','Language','Defaults','Room','Simulation','Bots',
         'Rules','Map','Battle','Pause','Exit','ExitSave','Bomb-3','Bomb-2','Bomb-1','Out'
@@ -54,13 +61,13 @@ try {
     $copy = Join-Path $scratch.Path 'Game'
     if ((Get-LunarCandidate $copy $version) -cne $stamp) { throw 'Capture copy differs from tested build' }
     $log = Join-Path $target 'check.log'
-    $width, $height = 1280, 720
-    $flags = "-silentTest -uiCheck -force-d3d11 -screen-fullscreen 0 -screen-width $width -screen-height $height"
+    $width = [int]($Height * 16 / 9)
+    $flags = "-silentTest -uiCheck -force-d3d11 -screen-fullscreen 0 -screen-width $width -screen-height $Height"
     if ($Language -eq 'EN') { $flags += ' -uiEnglish' }
     $p = Start-Process -FilePath "$copy/LunarArena.exe" -WorkingDirectory $target -PassThru -ArgumentList "$flags -logFile ""$log"""
     if (!$p.WaitForExit(120000)) { $p.Kill(); $p.WaitForExit(); throw 'Capture timeout' }
     if ($p.ExitCode) { throw "UI check failed ($($p.ExitCode)). See $log" }
-    $count = Assert-LunarCapture $target $Language $width $height
+    $count = Assert-LunarCapture $target $Language $width $Height
     if ((Assert-LunarCandidate $source $version) -cne $stamp) { throw 'Player changed during capture' }
     Write-Output "CAPTURE OK $Language $count"
 } finally {

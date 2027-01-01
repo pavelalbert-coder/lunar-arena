@@ -56,6 +56,7 @@ public partial class LunarArena
         public Light Sun => game.sun;
         public MenuControls Widgets => game.widgets;
         public void ApplyAudio() => game.ApplyAudio();
+        public void MuteShortcut() => game.MuteShortcut();
         public void Back() => game.Back();
         public void Begin() => game.Begin();
         public void BeginProfiles() => game.BeginProfiles();
@@ -74,6 +75,39 @@ public partial class LunarArena
         public void NetworkContinue() => game.NetworkContinue();
         public void Open(Page target) => game.Open(target);
         public bool SimulateSaveFailure { set => game.simulateSaveFailure = value; }
+        public bool SimulateBusy { set => game.SimulateStorage(value); }
+        public bool Dirty => game.EditChanged;
+        public bool ReadOnly => game.ReadOnly;
+        public bool CanSave => game.CanSaveEdit;
+        public bool UpdateAvailable => game.UpdateAvailable;
+        public bool UpdateFailed => game.updateStatus == UpdateStatus.Offline;
+        public string OpenedRelease => game.openedRelease;
+        public void SetReleaseFixture(string tag)
+        {
+            ResetReleaseFixture();
+            game.releaseFixture = true;
+            game.fixtureTag = tag;
+        }
+
+        public void ResetReleaseFixture()
+        {
+            game.releaseFixture = false;
+            game.fixtureTag = game.openedRelease = null;
+            game.latestRelease = null;
+            game.updateStatus = UpdateStatus.Unknown;
+        }
+        public bool PromptOpen => game.HasPrompt;
+        public void SaveChanges() => game.SaveChanges();
+        public void RequestExit() => game.RequestWindowExit();
+        public void Click(float x, float y) => game.widgets.TestPointer =
+            new Event { type = EventType.MouseDown, button = 0, mousePosition = new Vector2(x, y) };
+        public string TakeCopiedIp()
+        {
+            string value = game.copiedLocalIp;
+            game.copiedLocalIp = null;
+            return value;
+        }
+
         public void ShowRoomExamples()
         {
             // Only synthetic endpoints in captures. Do not query or advertise on the local network.
@@ -104,7 +138,23 @@ public partial class LunarArena
         {
             if (game.page != Page.Join || game.joinPort != "8888" || game.seats != 1)
                 throw new System.InvalidOperationException("Incorrect room endpoint or seat count");
+            string listedIp = game.sampleRooms[0].ip;
+            game.address = "  " + listedIp + " ";
+            if (game.JoinAddress != listedIp || game.JoinSeatLimit != 1)
+                throw new System.InvalidOperationException("Whitespace bypassed the selected room's seat limit");
+            game.address = game.sampleRooms[1].ip;
+            if (game.JoinSeatLimit != 2)
+                throw new System.InvalidOperationException("Another address inherited the selected room's seat limit");
+            game.address = listedIp;
+            foreach (string invalid in new[] { "+8888", " 8888" })
+            {
+                game.joinPort = invalid;
+                if (game.JoinSeatLimit != 2 || Lunar.Settings.Preferences.TryPort(invalid, out _))
+                    throw new System.InvalidOperationException("The selected endpoint accepted a non-numeric port");
+            }
             game.joinPort = "8889";
+            if (game.JoinSeatLimit != 2)
+                throw new System.InvalidOperationException("Another port inherited the selected room's seat limit");
             game.Back();
             if (game.page != Page.Browse || game.preferences.port != GameRules.DefaultPort)
                 throw new System.InvalidOperationException("Joining changed host preferences");
@@ -112,6 +162,18 @@ public partial class LunarArena
             game.selectedRoom = null;
             game.address = "";
             game.joinPort = null;
+
+            var saved = game.preferences.Copy();
+            game.Open(Page.Host);
+            game.hostRoom = "";
+            game.hostPort = "0";
+            game.listRoom = !saved.visible;
+            game.Back();
+            game.Open(Page.Host);
+            if (!game.preferences.Matches(saved) || game.hostRoom != saved.room ||
+                game.hostPort != saved.port || game.listRoom != saved.visible)
+                throw new System.InvalidOperationException("Cancelled hosting changed network settings");
+            game.Back();
         }
 
         public void CheckResultViews()
@@ -137,11 +199,8 @@ public partial class LunarArena
         public void ShowConnectionTimeout()
         {
             // Documentation address only. The screenshot must never contact a host.
-            game.failure = "timeout";
+            game.Fail("timeout");
             game.failedEndpoint = "192.0.2.1:7777";
-            game.failedLocal = null;
-            game.failedAfterConnect = false;
-            game.Open(Page.Lost);
         }
         public void ReadSettings(BinaryReader r) => game.ReadSettings(r);
         public void ReceiveGame(Msg type, BinaryReader r) => game.ReceiveGame(type, r);

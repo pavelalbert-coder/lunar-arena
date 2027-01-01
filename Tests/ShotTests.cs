@@ -137,6 +137,82 @@ internal static class ShotTests
             "earlier mine removes wall before shell arrives");
     }
 
+    private static void Advance(Duel d, bool split)
+    {
+        if (split) d.Tick(.003f);
+        d.Tick(split ? Step - .003f : Step);
+    }
+
+    private static void BombRace(bool split)
+    {
+        var field = new Field {physics = PhysicsLevel.Standard, initialMines = 0};
+        field.Add(9, 4, Field.Kind.Fiber);
+        var d = Game(field);
+        field.bombs = true;
+        d.bomb = new Duel.Bomb {x = -1, eta = 0, remaining = .002f};
+        d.shots.Add(Shot(0, -.15f, 5));
+        Advance(d, split);
+        Check(d.bomb == null && field.At(9, 4).hp == 0 && d.shots.Count == 1 &&
+            Math.Abs(d.shots[0].x - .05f) < .00001f, "2 ms bomb clears wall before 6.25 ms shot, split=" + split);
+
+        d = Game(new Field {physics = PhysicsLevel.Standard, initialMines = 0});
+        d.field.bombs = true;
+        d.bomb = new Duel.Bomb {x = -1, eta = 0, remaining = .002f};
+        d.mines.Add(new Duel.Mine {x = 1});
+        d.tanks[2].x = 2.6f;
+        d.tanks[2].hp = 10;
+        d.shots.Add(Shot(0, -.15f, .15f));
+        Advance(d, split);
+        Check(d.bomb == null && d.shots.Count == 0 && d.mines.Count == 0 && d.tanks[2].hp == 0 &&
+            d.tanks[2].killer == ExplosionRules.BombSource && d.tanks[0].points == 0,
+            "later shot cannot steal an earlier bomb's chain, split=" + split);
+    }
+
+    private static void FuseRace(bool reverse, bool split, bool tie)
+    {
+        var d = Game(new Field {initialMines = 0});
+        d.tanks[2].x = 0;
+        d.tanks[2].hp = 10;
+        d.mines.Add(new Duel.Mine {x = -1, fuse = .002f, source = 0});
+        d.mines.Add(new Duel.Mine {x = 1, fuse = tie ? .002f : .006f, source = 1});
+        if (reverse) d.mines.Reverse();
+        Advance(d, split);
+        Check(d.mines.Count == 0 && d.tanks[2].killer == 0 && d.tanks[0].points == 85 && d.tanks[1].points == 0,
+            $"mine credit follows deadline then position, reverse={reverse}, split={split}, tie={tie}");
+    }
+
+    private static void ChainTiming(bool split)
+    {
+        var d = Game(new Field {initialMines = 0});
+        d.field.bombs = true;
+        d.bomb = new Duel.Bomb {x = -1, eta = .001f, remaining = .001f};
+        d.mines.Add(new Duel.Mine {x = 1});
+        d.mines.Add(new Duel.Mine {x = 6, fuse = .02f});
+        Advance(d, split);
+        Check(d.bomb == null && d.mines.Count == 2 &&
+            Math.Abs(d.mines[0].fuse - (ExplosionRules.ChainDelay + .002f - Step)) < .000001f &&
+            Math.Abs(d.mines[1].fuse - (.02f - Step)) < .000001f,
+            "new chains start at detonation, existing fuses count down once, split=" + split);
+    }
+
+    private static void BlastTie()
+    {
+        var d = Game(new Field {initialMines = 0});
+        d.field.bombs = true;
+        float time = .125f / d.tanks[0].spec.shellSpeed;
+        d.mines.Add(new Duel.Mine {x = 4, fuse = time});
+        d.bomb = new Duel.Bomb {x = -4, eta = 0, remaining = time};
+        d.shots.Add(Shot(0, -.125f, .125f));
+        string order = "";
+        d.effect = (kind, x, z, id) =>
+        {
+            if (kind == ExplosionRules.Cue) order += id == ExplosionRules.MineCode ? "M" : "B";
+            if (kind == "blast") order += "S";
+        };
+        d.Tick(Step);
+        Check(order == "MBS", "exact tie resolves mine, bomb and shell in that order");
+    }
+
     private static void SteelCover(PhysicsLevel level, bool protectedTank)
     {
         var field = new Field {physics = level, initialMines = 0};
@@ -166,6 +242,17 @@ internal static class ShotTests
             SteelCover(level, false);
         }
         TimedMine();
+        BlastTie();
+        foreach (bool split in new[]{false, true})
+        {
+            BombRace(split);
+            ChainTiming(split);
+            foreach (bool reversed in new[]{false, true})
+            {
+                FuseRace(reversed, split, false);
+                FuseRace(reversed, split, true);
+            }
+        }
         foreach (bool reverse in new[]{false, true})
         {
             Race(reverse, false);

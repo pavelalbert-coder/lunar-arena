@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Lunar.Graphics;
 using Lunar.Interface;
 using Lunar.Profiles;
@@ -8,14 +9,21 @@ using UnityEngine;
 
 public partial class LunarArena
 {
-    private bool profileFromRoom;
+    private bool profileFromRoom, lostWhileEditing;
     private string[] ProfileNames => (localCopy ?? matchOptions).names;
     private void EditSeat(int slot)
     {
+        if (!Online || Server) OpenSeat(slot);
+        else net.EditWhenUnready(() =>
+        {
+            if (page == Page.Room && !HasPrompt) OpenSeat(slot);
+        });
+    }
+
+    private void OpenSeat(int slot)
+    {
         int id = data.Find(ProfileNames[slot]);
         if (id < 0) return;
-        // A guest editing a profile cannot be counted as ready to launch.
-        if (Online && !Server) net.Ready(false);
         profileFromRoom = true;
         Open(Page.Profiles);
         SelectProfile(id);
@@ -23,16 +31,14 @@ public partial class LunarArena
 
     private void LeaveEditor()
     {
-        if (profileFromRoom) Lobby();
-        else MainMenu();
+        if (lostWhileEditing) Open(Page.Lost);
+        else if (profileFromRoom) Lobby();
+        else Open(Page.Home);
     }
 
     private int profileID;
     private Profile draft, originalProfile;
-    private enum ProfilePrompt { None, Delete, Discard }
-    private ProfilePrompt profilePrompt;
-    private const int LeaveProfiles = -2;
-    private int nextProfile;
+    private bool confirmDelete;
     private bool ProfileChanged => !draft.Matches(originalProfile);
     private string LocalText(string cz, string en) => matchOptions.en || string.IsNullOrEmpty(cz) ? en : cz;
     private static Color SeatColor(int i) => i == 0 ? cyan : Workshop.Hex("C392FF");
@@ -45,7 +51,7 @@ public partial class LunarArena
 
     private void SelectProfile(int id)
     {
-        profilePrompt = ProfilePrompt.None;
+        confirmDelete = false;
         profileID = id;
         draft = id < 0 ? Store.NewProfile(new System.Random()) : data.users[id].Copy();
         originalProfile = draft.Copy();
@@ -55,79 +61,82 @@ public partial class LunarArena
     private void SwitchProfile(int id)
     {
         if (profileID == id) return;
-        if (ProfileChanged)
-        {
-            nextProfile = id;
-            profilePrompt = ProfilePrompt.Discard;
-            widgets.ResetFocus();
-        }
+        if (ProfileChanged) AskChanges(() => SelectProfile(id));
         else SelectProfile(id);
     }
 
     private bool ProfileBack()
     {
-        if (profilePrompt != ProfilePrompt.None)
+        if (confirmDelete)
         {
-            profilePrompt = ProfilePrompt.None;
+            confirmDelete = false;
             widgets.ResetFocus();
             return true;
         }
         if (data.users.Count == 0) return true;
         if (!ProfileChanged) return false;
-        SwitchProfile(LeaveProfiles);
+        AskChanges(LeaveEditor);
         return true;
-    }
-
-    private void CommitProfiles()
-    {
-        if (data.users.Count < 2) seats = 1;
-        ApplyProfiles();
-        if (Online) net.UpdateProfiles(LanProfiles());
-        Save();
     }
 
     private void SaveDraft()
     {
-        if (!data.SaveProfile(ProfileNames, profileID, draft))
+        if (CanSaveEdit) SaveOperation(WriteKind.Draft);
+    }
+
+    private void WriteProfiles(WriteKind kind, bool retry)
+    {
+        // Stage roster and seat changes together. A failed write must not create a playable
+        // first profile, rename a live LAN player or dispose of a profile's history.
+        var staged = new Store { users = new List<Profile>(data.users), soloSecond = data.soloSecond };
+        var options = (localCopy ?? matchOptions).Copy();
+        if (kind == WriteKind.Draft)
         {
-            Toast(GameText.ChooseAnotherName.Get(matchOptions.en));
-            return;
+            if (!staged.SaveProfile(options.names, profileID, draft))
+            {
+                CancelPrompt();
+                Toast(GameText.ChooseAnotherName.Get(matchOptions.en));
+                return;
+            }
         }
-        SelectProfile(profileID < 0 ? data.users.Count-1 : profileID);
-        CommitProfiles();
-        Toast(LocalText("Profil uložen", "Profile saved"));
+        else if (kind == WriteKind.Delete)
+        {
+            if (!staged.DeleteProfile(options.names, profileID)) return;
+        }
+        else if (kind == WriteKind.Swap)
+            staged.Assign(options.names, 1 - staged.Keyboard(0), options.names[0]);
+        else
+            staged.Assign(options.names, kind == WriteKind.PlayerOne ? 0 : 1, draft.name);
+
+        ApplyProfiles(options, staged);
+        if (!WriteSnapshot(kind, retry, localCopy == null ? options : matchOptions,
+            localCopy == null ? null : options, staged)) return;
+
+        data = staged;
+        options.names.CopyTo(ProfileNames, 0);
+        if (data.users.Count < 2) seats = 1;
+        ApplyProfiles();
+        if (Online) net.UpdateProfiles(LanProfiles());
+        if (kind == WriteKind.Draft) SelectProfile(profileID < 0 ? data.users.Count - 1 : profileID);
+        if (kind == WriteKind.Delete) BeginProfiles();
+        FinishEdit();
     }
 
     private void ConfirmProfileAction()
     {
-        bool delete = profilePrompt == ProfilePrompt.Delete;
-        Panel(370, 286, 860, 310);
-        Text(390, 320, 820, 60, delete
-            ? LocalText("Smazat profil ", "Delete profile ") + originalProfile.name + "?"
-            : LocalText("Zahodit neuložené změny?", "Discard unsaved changes?"), 30, paper);
-        Text(390, 389, 820, 45, delete
-            ? LocalText("Smažou se i statistiky a historie tohoto profilu.", "This profile’s statistics and history will also be deleted.")
-            : LocalText("Úpravy profilu se neuloží.", "Your edits will be lost."), 19, dim);
-        if (widgets.Button(450, 484, 330, 56, GameText.Cancel.Get(matchOptions.en)))
+        int y = DialogPanel(LocalText("SMAZAT PROFIL?", "DELETE PROFILE?"),
+            originalProfile.name + "  —  " + LocalText("Smažou se i statistiky a historie tohoto profilu.", "This profile’s statistics and history will also be deleted."), true);
+        if (DialogAction(y, 0, 2, BackLabel)) ProfileBack();
+        else if (DialogAction(y, 1, 2, GameText.DeleteProfileButton.Get(matchOptions.en), true))
         {
-            ProfileBack();
-            return;
+            confirmDelete = false;
+            SaveOperation(WriteKind.Delete);
         }
-        if (!widgets.Button(820, 484, 330, 56, delete ? LocalText("Smazat", "Delete")
-            : LocalText("Zahodit", "Discard"), true)) return;
-        if (delete)
-        {
-            data.DeleteProfile(ProfileNames, profileID);
-            CommitProfiles();
-            BeginProfiles();
-        }
-        else if (nextProfile == LeaveProfiles) LeaveEditor();
-        else SelectProfile(nextProfile);
     }
 
     private void Profiles()
     {
-        if (profilePrompt != ProfilePrompt.None)
+        if (confirmDelete)
         {
             ConfirmProfileAction();
             return;
@@ -136,42 +145,40 @@ public partial class LunarArena
         Title(GameText.PlayerProfiles.Get(matchOptions.en));
         SeatCard(56, 0);
         SeatCard(846, 1);
-        if (!empty && widgets.Button(769, 146, 62, 60, "", false, 18, true))
-        {
-            data.Assign(ProfileNames, 1-data.Keyboard(0), ProfileNames[0]);
-            CommitProfiles();
-        }
-        Frame(769, 146, 62, 60, empty ? HudStyle.OutDivider : dim);
-        Text(769, 149, 62, 24, "→", 25, empty ? HudStyle.OutDim : cyan);
-        Text(769, 174, 62, 24, "←", 25, empty ? HudStyle.OutDim : SeatColor(1));
+        bool locked = empty || ReadOnly || ProfileChanged;
+        if (!locked && widgets.Button(769, 146, 62, 60, "", false, 18, true))
+            SaveOperation(WriteKind.Swap);
+        Frame(769, 146, 62, 60, locked ? HudStyle.OutDivider : dim);
+        Text(769, 149, 62, 24, "→", 25, locked ? HudStyle.OutDim : cyan);
+        Text(769, 174, 62, 24, "←", 25, locked ? HudStyle.OutDim : SeatColor(1));
         ProfileList();
         ProfileEditor();
         if (empty)
         {
-            DisabledButton(56,828,188,48,LocalText("Zpět","Back"));
             if (widgets.Button(1068,828,210,48,GameText.Quit.Get(matchOptions.en),false,17)) Open(Page.Exit);
         }
     }
 
     private void SeatCard(float x, int seat)
     {
-        if (data.users.Count == 0 || (data.users.Count == 1 && data.Keyboard(0) != seat))
+        var p = data.users.Count == 0 || (data.users.Count == 1 && data.Keyboard(0) != seat)
+            ? null : ActiveProfile(data.users.Count == 1 ? 0 : seat);
+        if (p == null)
         {
             HudStyle.NeonFrame(new Rect(x,109,698,141),HudStyle.OutLine,15,HudStyle.OutPanel);
-            Left(x+30,135,360,LocalText("HRÁČ ", "PLAYER ") + (seat+1),22,HudStyle.OutText);
+            Left(x+30,135,360,GameText.PlayerPrefix.Get(matchOptions.en) + (seat+1),22,HudStyle.OutText);
             Left(x+30,178,415,seat == 0 && data.users.Count == 0
                 ? LocalText("Sem se přiřadí první profil.", "Your first profile will appear here.")
                 : LocalText("Pro hru ve dvou přidej profil.", "Add a profile for two players."),17,HudStyle.OutText);
-            if (data.users.Count > 0 && widgets.Button(x+455,155,216,49,"+ " + GameText.NewProfile.Get(matchOptions.en),false,16)) SwitchProfile(-1);
+            if (!ReadOnly && data.users.Count > 0 && widgets.Button(x+455,155,216,49,"+ " + GameText.NewProfile.Get(matchOptions.en),false,16)) SwitchProfile(-1);
             return;
         }
-        var p = ActiveProfile(data.users.Count == 1 ? 0 : seat);
         int id = data.Find(p.name);
         var accent = SeatColor(seat);
         HudStyle.NeonFrame(new Rect(x, 109, 698, 141), accent, 15);
         HudStyle.NeonFrame(new Rect(x+20, 144, 64, 70), accent, 9);
         Text(x+20, 144, 64, 70, (seat+1).ToString(), 38, accent);
-        Left(x+102, 122, 224, LocalText("HRÁČ ", "PLAYER ") + (seat+1), 16, accent, 26);
+        Left(x+102, 122, 224, GameText.PlayerPrefix.Get(matchOptions.en) + (seat+1), 16, accent, 26);
         FitLeft(x+102, 147, 162, p.name, 29, paper, 42);
         Left(x+102, 193, 205, Duel.Names[p.model], 18, dim, 31);
         GUI.DrawTexture(new Rect(x+524, 123, 156, 108), portraits.Mini(seat,p.model,paints[p.color],p.pattern), ScaleMode.ScaleToFit);
@@ -207,23 +214,18 @@ public partial class LunarArena
         for (int i = 0; i < data.users.Count; i++)
         {
             var p = data.users[i];
-            int y = 339+i*49;
+            int y = 335 + i * 56;
             int seat = data.SeatOf(ProfileNames,p.name);
-            if (i == profileID)
-            {
-                RectFill(68, y, 296, 46, Workshop.Hex("153349"));
-                RectFill(68, y, 3, 46, cyan);
-            }
+            TableRow(68, y, 296, i, paints[p.color], i == profileID);
             if (seat >= 0)
             {
-                Frame(82, y+8, 30, 30, SeatColor(seat));
-                Text(82, y+8, 30, 30, (seat+1).ToString(), 18, SeatColor(seat));
+                Frame(82, y+11, 30, 30, SeatColor(seat));
+                Text(82, y+11, 30, 30, (seat+1).ToString(), 18, SeatColor(seat));
             }
-            else Text(82, y+8, 30, 30, "—", 16, dim);
-            FitLeft(124, y, 179, p.name, 19);
-            GUI.DrawTexture(new Rect(310,y+6,34,34),shop.emblems.Texture(p.icon));
-            RectFill(352,y+10,4,26,paints[p.color]);
-            if (widgets.Button(68,y,296,46,"",false,18,true)) SwitchProfile(i);
+            else Text(82, y+11, 30, 30, "—", 16, dim);
+            FitLeft(124, y, 179, p.name, 19, paper, 52);
+            GUI.DrawTexture(new Rect(316,y+9,34,34),shop.emblems.Texture(p.icon));
+            if (widgets.Button(68,y,296,52,"",false,18,true)) SwitchProfile(i);
         }
         if (data.users.Count == 0)
         {
@@ -231,7 +233,7 @@ public partial class LunarArena
             Left(76,397,274,LocalText("Zadej vpravo přezdívku", "Enter a nickname on the right"),16,paper,28);
             Left(76,425,274,LocalText("a ulož svůj první profil.", "and save your first profile."),16,paper,28);
         }
-        else if (data.users.Count < Store.Limit && widgets.Button(72,736,288,44,
+        else if (!ReadOnly && data.users.Count < Store.Limit && widgets.Button(68,736,296,44,
             "+  " + GameText.NewProfile.Get(matchOptions.en), profileID < 0)) SwitchProfile(-1);
     }
 
@@ -265,7 +267,10 @@ public partial class LunarArena
         }
         RectFill(1068,671,452,1,slate);
         if (profileID < 0 || ProfileChanged)
-            Text(1062,686,464,80,first ? LocalText("Pro pokračování ulož první profil.", "Save your first profile to continue.") : LocalText("Pro přiřazení nejprve ulož profil.", "Save before assigning this profile."),18,dim);
+        {
+            if (!ReadOnly && first)
+                Text(1062, 686, 464, 80, LocalText("Pro pokračování ulož první profil.", "Save your first profile to continue."), 18, dim);
+        }
         else
         {
             int current = data.SeatOf(ProfileNames,draft.name);
@@ -279,21 +284,21 @@ public partial class LunarArena
                     RectFill(x,724,220,48,SeatColor(i));
                     Text(x,724,220,48,label,19,navy);
                 }
-                else if (widgets.Button(x,724,220,48,label))
-                {
-                    data.Assign(ProfileNames,i,draft.name);
-                    CommitProfiles();
-                }
+                else if (ReadOnly) InactiveAction(x, 724, 220, 48, label);
+                else if (widgets.Button(x, 724, 220, 48, label))
+                    SaveOperation(i == 0 ? WriteKind.PlayerOne : WriteKind.PlayerTwo);
             }
         }
-        if ((!profileFromRoom || data.users.Count > (Online ? seats : matchOptions.local)) && profileID >= 0 && widgets.Button(1068,828,210,48,LocalText("Smazat profil", "Delete profile"),false,17))
+        if ((!profileFromRoom || data.users.Count > (Online ? seats : matchOptions.local)) && profileID >= 0)
         {
-            profilePrompt = ProfilePrompt.Delete;
-            widgets.ResetFocus();
+            string label = GameText.DeleteProfileButton.Get(matchOptions.en);
+            if (ReadOnly || ProfileChanged) InactiveAction(1068, 828, 210, 48, label);
+            else if (widgets.Button(1068, 828, 210, 48, label, false, 17))
+            {
+                confirmDelete = true;
+                widgets.ResetFocus();
+            }
         }
-        string save = LocalText("Uložit profil","Save profile");
-        if (string.IsNullOrWhiteSpace(draft.name))
-            DisabledButton(1294,828,250,48,save);
-        else if (widgets.Button(1294,828,250,48,save,true)) SaveDraft();
+        SaveButton();
     }
 }

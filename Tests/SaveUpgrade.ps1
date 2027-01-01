@@ -37,9 +37,15 @@ function Invoke-SaveVersion([string]$Folder, [string]$Role, [string]$Module, [st
 # Start from the actual old writer. Populate only fields present in its schema.
 $old = Invoke-SaveVersion $Prior 'owner' 'Lunar.Diagnostics' $PriorVersion
 if ($old.profiles.users.Count -ne 1 -or $old.profiles.users[0].name -cne 'owner') { throw 'Old profile missing' }
+# Development builds can share the last public version number while adding a preference.
+$lastWithoutUpdates = [version]'1.2.0'
+$priorUpdates = $old.preferences.PSObject.Properties['manualUpdatesOnly']
+if (([version]$PriorVersion -gt $lastWithoutUpdates -or $null -ne $priorUpdates) -and
+    $priorUpdates.Value -isnot [bool]) { throw 'Invalid original manualUpdatesOnly preference' }
 if ($Language -ne 'Original') {
     $old.match.en = $Language -eq 'EN'
     $old.preferences.room = 'Custom room ' + [char]0x03A9
+    if ($null -ne $priorUpdates) { $old.preferences.manualUpdatesOnly = $true }
 }
 $stats = $old.profiles.users[0].stats
 $totals = $stats.pvp[0]
@@ -91,11 +97,23 @@ if ($retiredControls) {
         Write-Output "RETIRED SETTING OK $section.$field"
     }
 }
+$updates = $new.preferences.PSObject.Properties['manualUpdatesOnly']
+if (([version]$Version -gt $lastWithoutUpdates -or $null -ne $updates) -and
+    ($updates.Name -cne 'manualUpdatesOnly' -or $updates.Value -isnot [bool])) {
+    throw 'Invalid migrated manualUpdatesOnly preference'
+}
+$addedUpdates = $null -eq $priorUpdates -and $null -ne $updates
+if ($addedUpdates) {
+    if ([version]$Version -lt $lastWithoutUpdates -or $updates.Value) { throw 'Unexpected manualUpdatesOnly default' }
+    # Ignore only the validated addition. Existing values and all unrelated fields must survive.
+    $new.preferences.PSObject.Properties.Remove('manualUpdatesOnly')
+    Write-Output 'NEW SETTING OK preferences.manualUpdatesOnly=false'
+}
 foreach ($key in 'schema','match','preferences','simulation','hasSimulation') {
     if (($old.$key | ConvertTo-Json -Depth 60 -Compress) -cne ($new.$key | ConvertTo-Json -Depth 60 -Compress)) { throw "Changed $key" }
 }
 $backups = @(Get-ChildItem $dir -Filter *.bak -File)
-if ($retiredControls) {
+if ($retiredControls -or $addedUpdates) {
     if ($backups.Count -ne 1 -or $backups[0].Name -notmatch '^player-1\.json\.[a-f0-9]{32}\.bak$' -or
         (Get-FileHash -LiteralPath $backups[0].FullName).Hash -cne $originalHash) {
         throw 'Expected one byte-identical backup of the original save'

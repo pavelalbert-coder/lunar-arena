@@ -124,10 +124,12 @@ namespace Lunar.Simulation
         private static float Dist(float x, float z, Tank t) => Sq(x - t.x) + Sq(z - t.z);
 
         // Instantaneous motion on the current surface. Boost affects travel but not hull rotation.
+        internal const float EngineMultiplier = 1.3f;
+
         internal float DriveScale(Tank t, out float turnScale)
         {
             turnScale = (field.Mud(t.x, t.z) ? t.spec.mud : 1) * (t.limp > 0 ? .6f : 1);
-            return t.boost > 0 ? turnScale * 1.3f : turnScale;
+            return t.boost > 0 ? turnScale * EngineMultiplier : turnScale;
         }
 
         public void Drive(int i, int move, int turn, bool fire, float dt)
@@ -181,10 +183,10 @@ namespace Lunar.Simulation
             }
         }
 
-        private void Blast(Shell s)
+        private void Blast(Shell s, float time)
         {
             Spec gun = tanks[s.owner].spec;
-            Prime(s.x, s.z, gun.blast, s.owner);
+            Prime(s.x, s.z, gun.blast, s.owner, time);
             effect?.Invoke("blast", s.x, s.z, s.owner);
             Pit old = holes.Find(h => Sq(s.x - h.x) + Sq(s.z - h.z) < .09f);
             if (old == null)
@@ -253,7 +255,7 @@ namespace Lunar.Simulation
             return hit || step >= s.left ? Min(dt, distance / speed) : float.PositiveInfinity;
         }
 
-        private void AdvanceShots(float dt)
+        private void AdvanceShots(float dt, float bombTime)
         {
             int last = shots.Count - 1;
             while (last >= 0)
@@ -289,14 +291,13 @@ namespace Lunar.Simulation
                     }
                 }
 
-                // A mine triggered by an earlier hit can destroy a wall or claim a chain.
-                // Keep the normal fuse countdown in MineStep, once per tick.
-                if (events != null && field.mines && DetonateDue(first)) continue;
+                // An earlier detonation can remove a wall or claim a chain. Retrace after it.
+                if (events != null && DetonateDue(first, bombTime)) continue;
                 field.Travel(s, step, effect);
                 s.left -= step;
                 shots.RemoveAt(next);
                 last--;
-                Blast(s);
+                Blast(s, first);
             }
         }
 
@@ -314,8 +315,9 @@ namespace Lunar.Simulation
                 }
             }
 
-            AdvanceShots(dt);
-            EventsStep(dt);
+            float bombTime = AdvanceBombTimer(dt);
+            AdvanceShots(dt, bombTime);
+            EventsStep(dt, bombTime);
             if (field.dynamicPhysics && moving) AdvanceImpacts(dt);
             TickBonuses(dt);
             int a = Alive(0), b = Alive(1);

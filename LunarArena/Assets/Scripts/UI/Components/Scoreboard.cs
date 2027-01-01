@@ -8,10 +8,56 @@ namespace Lunar.Interface
     using static Lunar.Interface.ArenaUi;
     using UnityEngine;
 
+    internal static partial class ArenaUi
+    {
+        private static readonly Color TableHead = new Color32(13,32,50,255);
+        private static readonly Color TableRule = new Color32(41,67,88,255);
+        private static readonly Color EvenRow = new Color32(24,44,64,255);
+        private static readonly Color OddRow = new Color32(17,34,54,255);
+        private static readonly Color SelectedRow = new Color32(21,51,73,255);
+
+        internal static void TableRow(float x, float y, float width, int index, Color? stripe = null,
+            bool selected = false, int height = 52)
+        {
+            RectFill(x,y,width,height,selected ? SelectedRow : index % 2 == 0 ? EvenRow : OddRow);
+            if (stripe.HasValue) RectFill(x,y,6,height,stripe.Value);
+            if (selected) Frame(x,y,width,height,cyan,1f/GUI.matrix.m00);
+        }
+
+        private static void TableText(int[] edges, int column, float y, int height, string value,
+            int size, Color ink, int numericFrom, bool heading)
+        {
+            var anchor = column >= numericFrom ? TextAnchor.MiddleRight :
+                column == 0 ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter;
+            int pad = anchor == TextAnchor.MiddleCenter ? 4 : 16;
+            FitText(edges[column]+pad,y,edges[column+1]-edges[column]-2*pad,height,
+                value,size,ink,heading,anchor);
+        }
+
+        internal static void TableHeader(int[] edges, float y, string[] titles, int numericFrom = int.MaxValue)
+        {
+            RectFill(edges[0],y,edges[edges.Length-1]-edges[0],40,TableHead);
+            for (int i=0; i<titles.Length; i++)
+            {
+                if (i > 0) RectFill(edges[i],y,1f/GUI.matrix.m00,40,TableRule);
+                if (!string.IsNullOrEmpty(titles[i]))
+                    TableText(edges,i,y,40,titles[i],17,cyan,numericFrom,true);
+            }
+        }
+
+        internal static void TableCell(int[] edges, int column, float y, string value, int size, Color ink,
+            int numericFrom = int.MaxValue, int height = 44)
+            => TableText(edges,column,y,height,value,size,ink,numericFrom,false);
+    }
+
     internal sealed class Scoreboard
     {
         private static string WinnerLabel(int winner, bool en) => winner == 2 ? GameText.Draw.Get(en) :
             GameText.WinnerTeam.Get(en) + (winner == 0 ? "A" : "B");
+
+        private static readonly int[] RoundColumns = {240,316,608,758,908,1058,1208,1358};
+        private static readonly string[] RoundCs = {"#","HRÁČ","ZÁSAHY","ZNIČENO","SKÓRE","ZNIČENO","SKÓRE"};
+        private static readonly string[] RoundEn = {"#","PLAYER","HITS","KILLS","SCORE","KILLS","SCORE"};
 
         internal static float DrawRound(MatchController match, Duel duel, BattleHud hud, bool online, bool en)
         {
@@ -28,15 +74,7 @@ namespace Lunar.Interface
             RectFill(split+8, top+108, 2*width-16, 1, slate);
             RectFill(split, top+81, 1, 74+48*duel.tanks.Length, slate);
             float y = top+110;
-            Left(250,y,60,"#",16,dim);
-            Left(322,y,280,en ? "PLAYER" : "HRÁČ",16,dim);
-            Text(start,y,width,44,en ? "HITS" : "ZÁSAHY",16,dim);
-            for (int group = 0; group < 2; group++)
-            {
-                int x = start + (1 + group*2)*width;
-                Text(x,y,width,44,en ? "KILLS" : "ZNIČENO",16,dim);
-                Text(x+width,y,width,44,en ? "SCORE" : "SKÓRE",16,dim);
-            }
+            TableHeader(RoundColumns,y,en ? RoundEn : RoundCs,2);
             var order = Standings.Rank(match.Points,duel.tanks.Length);
             for (int row=0; row<order.Length; row++)
             {
@@ -44,14 +82,14 @@ namespace Lunar.Interface
                 int rank = order[row].Place;
                 var t = duel.tanks[id];
                 y += 48;
-                RectFill(241,y-1,1118,1,slate);
-                Left(250,y,60,rank.ToString("00"),19,rank == 1 ? gold : dim);
+                TableRow(240,y,1118,row,height:44);
+                TableCell(RoundColumns,0,y,rank.ToString("00"),19,rank == 1 ? gold : dim);
                 hud.PanelName(322,y+8,280,21,TankIds[id]+"   "+hud.PlayerName(id),TeamLight(t.side));
-                Text(start,y,width,44,t.hits.ToString(),21,paper);
-                Text(start+width,y,width,44,t.kills.ToString(),21,paper);
-                Text(start+2*width,y,width,44,t.points.ToString(),23,t.points < 0 ? HudLow : paper);
-                Text(split,y,width,44,match.TotalKills(id).ToString(),24,gold);
-                Text(split+width,y,width,44,match.Points[id].ToString(),24,gold);
+                TableCell(RoundColumns,2,y,t.hits.ToString(),21,paper,2);
+                TableCell(RoundColumns,3,y,t.kills.ToString(),21,paper,2);
+                TableCell(RoundColumns,4,y,t.points.ToString(),23,t.points < 0 ? HudLow : paper,2);
+                TableCell(RoundColumns,5,y,match.TotalKills(id).ToString(),24,gold,2);
+                TableCell(RoundColumns,6,y,match.Points[id].ToString(),24,gold,2);
             }
             return y + 56;
         }
@@ -92,7 +130,8 @@ namespace Lunar.Interface
             return single >= 0 ? ids+"   "+m.names[single] : ids;
         }
 
-        private static readonly int[] Columns = {87,158,490,700,844,990,1155,1328};
+        private static readonly int[] Columns = {76,158,490,700,844,990,1155,1328,1524};
+        private static readonly int[] LegacyColumns = {76,410,554,750,916,1100,1328,1524};
         private static readonly string[] FinalEn = {"#","PLAYER","TANK","KILLS","DAMAGE","ACCURACY","DEATHS","TOTAL"};
         private static readonly string[] FinalCs = {"#","HRÁČ","TANK","ZNIČENO","ŠKODY","PŘESNOST","ÚMRTÍ","CELKEM"};
         private static readonly string[] AwardsEn = {"MVP","SHARPSHOOTER","DEMOLISHER","SURVIVOR","BANK SHOT MASTER"};
@@ -136,33 +175,27 @@ namespace Lunar.Interface
 
         internal void Draw()
         {
-            if (order == null)
+            var edges = order == null ? LegacyColumns : Columns;
+            TableHeader(edges,218,heads,3);
+            for (int row=0; row<rows.Length; row++)
             {
-                for (int j = 0; j < heads.Length; j++)
-                    Left(86 + j * 205, 224, 198, heads[j], 17, dim);
-                for (int i = 0; i < rows.Length; i++)
-                    for (int j = 0; j < rows[i].Length; j++)
-                        FitLeft(86 + j * 205, 284 + 58 * i, 198, rows[i][j], 19, j == 1 ? cyan : paper);
-                return;
-            }
-
-            Left(520,166,232,winnerText,21,winner == 2 ? paper : TeamLight(winner));
-            var xs = Columns;
-            for (int j=0;j<heads.Length;j++) Left(xs[j],218,165,heads[j],16,dim);
-            for (int row=0;row<order.Length;row++)
-            {
-                var cells = rows[row];
                 int y = 262 + row*48;
-                RectFill(85,y,1424,1,slate);
-                Left(xs[0],y,62,cells[0],18,order[row].Place == 1 ? gold : dim);
-                Left(xs[1],y,324,cells[1],19,TeamLight(sides[order[row].Player]));
-                Left(xs[2],y,200,cells[2],19);
-                Left(xs[3],y,134,cells[3]);
-                Left(xs[4],y,134,cells[4]);
-                Left(xs[5],y,150,cells[5]);
-                Left(xs[6],y,150,cells[6]);
-                Left(xs[7],y,150,cells[7],22,gold);
+                TableRow(76,y,1448,row,height:44);
+                for (int col=0; col<rows[row].Length; col++)
+                {
+                    Color ink = paper;
+                    if (order == null && col == 1) ink = cyan;
+                    if (order != null)
+                    {
+                        if (col == 0) ink = order[row].Place == 1 ? gold : dim;
+                        if (col == 1) ink = TeamLight(sides[order[row].Player]);
+                        if (col == 7) ink = gold;
+                    }
+                    TableCell(edges,col,y,rows[row][col],col == 7 ? 22 : 19,ink,3);
+                }
             }
+            if (order == null) return;
+            FitLeft(520,158,232,winnerText,21,winner == 2 ? paper : TeamLight(winner));
             for (int k=0;k<awards.Length;k++)
             {
                 int x = 81 + k*289;

@@ -24,11 +24,11 @@ internal static class RoundTests
         CheckBlockedArena(specs);
         CheckHoldPosition(specs, cover: false);
         CheckHoldPosition(specs, cover: true);
-        CheckLastShell(specs, Difficulty.Soldier);
-        CheckLastShell(specs, Difficulty.Veteran);
-        CheckLastShell(specs, Difficulty.Legend);
-        CheckLastShell(specs, Difficulty.Legend, close: true);
-        CheckLastShell(specs, Difficulty.Legend, close: true, repair: true);
+        CheckLastShell(specs, Difficulty.Corporal);
+        CheckLastShell(specs, Difficulty.Sergeant);
+        CheckLastShell(specs, Difficulty.General);
+        CheckLastShell(specs, Difficulty.General, close: true);
+        CheckLastShell(specs, Difficulty.General, close: true, repair: true);
         CheckFinalMine(specs, armed: false);
         CheckFinalMine(specs, armed: true);
         CheckFirstBlast(specs, shellFirst: false);
@@ -111,7 +111,7 @@ internal static class RoundTests
         {
             owner = 1, x = t.x + distance, dx = -1, total = distance, left = distance
         });
-        bool survives = close ? repair : skill >= Difficulty.Veteran;
+        bool survives = close ? repair : skill >= Difficulty.Sergeant;
         if (d.winner != (survives ? 0 : 2) || d.pickup != (repair ? 0 : -1) ||
             (survives && !close && t.hp != 20) || (repair && (t.hp != 10 || t.x >= -1.6f)))
             throw new Exception($"Last shell survival failed for {skill}, close={close}, repair={repair}");
@@ -125,7 +125,7 @@ internal static class RoundTests
         t.hp = 20;
         d.tanks[1].hp = 0;
         d.mines.Add(new Duel.Mine {x = -1.98f, fuse = armed ? .15f : -1});
-        var pilot = new BotPilot(d, 0, (int)Difficulty.Soldier, (int)Personality.Balanced, 42, new BotPilot[2]);
+        var pilot = new BotPilot(d, 0, (int)Difficulty.Corporal, (int)Personality.Balanced, 42, new BotPilot[2]);
         Action<int, float> steer = (id, dt) => pilot.Step(dt);
         for (int i = 0; i < 60 && d.winner < 0; i++)
             MatchEngine.Advance(d, 1f / 60, steer);
@@ -141,7 +141,7 @@ internal static class RoundTests
         t.x = 4.5f;
         d.bomb = new Duel.Bomb {x = 1, tiles = 3};
         d.mines.Add(new Duel.Mine {x = 6.1f, z = 1.25f, fuse = armed ? ExplosionRules.ChainDelay : -1});
-        var pilot = new BotPilot(d, 0, (int)Difficulty.Veteran, (int)Personality.Balanced, 42, new BotPilot[2]);
+        var pilot = new BotPilot(d, 0, (int)Difficulty.Sergeant, (int)Personality.Balanced, 42, new BotPilot[2]);
         Action<int, float> steer = (id, dt) => { if (id == 0) pilot.Step(dt); };
         for (int i = 0; i < 10; i++) MatchEngine.Advance(d, 1f / 60, steer);
         if (t.hp != t.spec.hp || d.mines.Count != (armed ? 0 : 1) || (!armed && t.x <= 4.5f))
@@ -162,7 +162,7 @@ internal static class RoundTests
         block.x = 0;
         block.z = offCenter ? 2.3f : 2.1f;
         block.RotateTo((float)Math.PI / 4);
-        var pilot = new BotPilot(d, 0, (int)Difficulty.Veteran, (int)Personality.Balanced, 42, new BotPilot[2]);
+        var pilot = new BotPilot(d, 0, (int)Difficulty.Sergeant, (int)Personality.Balanced, 42, new BotPilot[2]);
         Action<int, float> steer = (id, dt) => { if (id == 0) pilot.Step(dt); };
         for (int i = 0; i < 240 && d.supply != null; i++) MatchEngine.Advance(d, 1f / 60, steer);
         if (d.pickup != 0 || t.hp != 55 || d.supply != null)
@@ -176,7 +176,7 @@ internal static class RoundTests
         d.tanks[1].hp = 0;
         d.bomb = new Duel.Bomb {z = 1.8f, eta = 0, remaining = shellFirst ? .8f : .2f};
         d.shots.Add(new Duel.Shell {owner = 1, x = -13, dx = 1, left = 12, total = 12});
-        var pilot = new BotPilot(d, 0, (int)Difficulty.Veteran, (int)Personality.Balanced, 42, new BotPilot[2]);
+        var pilot = new BotPilot(d, 0, (int)Difficulty.Sergeant, (int)Personality.Balanced, 42, new BotPilot[2]);
         pilot.Step(1f / 120);
         if (pilot.Action != BotPilot.Task.Evade || pilot.Dodges != (shellFirst ? 1 : 0))
             throw new Exception($"Survivor missed the first blast, shellFirst={shellFirst}");
@@ -192,7 +192,7 @@ internal static class RoundTests
         t.z = cover ? 1.9f : 6;
         float x = t.x, z = t.z, angle = t.angle;
         // The shot ends near a steel corner or far from the only survivor.
-        ResolveLastShot(d, Difficulty.Legend, new Duel.Shell
+        ResolveLastShot(d, Difficulty.General, new Duel.Shell
         {
             owner = 1, x = -15, z = .3f, dx = 1, total = 14.95f, left = 14.95f
         });
@@ -235,7 +235,7 @@ internal static class RoundTests
         if (scenario == PortalCase.Landing) d.bomb = new Duel.Bomb { x=5, z=6, tiles=3, eta=.75f };
         var t = d.tanks[0];
         t.cool = 1.2f;
-        var pilot = new BotPilot(d, 0, (int)Difficulty.Veteran, (int)Personality.Balanced, 42, new BotPilot[2]);
+        var pilot = new BotPilot(d, 0, (int)Difficulty.Sergeant, (int)Personality.Balanced, 42, new BotPilot[2]);
         int warps = 0;
         d.effect = (kind,x,z,id) =>
         {
@@ -282,7 +282,7 @@ internal static class RoundTests
             d.bomb = new Duel.Bomb { x=1, tiles=tiles, eta=falling ? 1 : 0 };
             bool danger = distance <= (falling ? 4 : 2*tiles);
             var squad = new BotPilot[2];
-            var pilot = squad[0] = new BotPilot(d, 0, (int)Difficulty.Veteran, (int)Personality.Balanced, 42, squad);
+            var pilot = squad[0] = new BotPilot(d, 0, (int)Difficulty.Sergeant, (int)Personality.Balanced, 42, squad);
             var t = d.tanks[0];
             var route = new BotRoute(d.field);
             float x = 1-distance;

@@ -44,6 +44,7 @@ namespace Lunar.Diagnostics
         Preferences Preferences { get; set; }
         GameAudio Sound { get; }
         void ApplyAudio();
+        void MuteShortcut();
     }
 
     internal interface IMenuHost
@@ -64,6 +65,20 @@ namespace Lunar.Diagnostics
         void Open(Page target);
         void ShowConnectionTimeout();
         bool SimulateSaveFailure { set; }
+        bool SimulateBusy { set; }
+        bool Dirty { get; }
+        bool ReadOnly { get; }
+        bool CanSave { get; }
+        bool UpdateAvailable { get; }
+        bool UpdateFailed { get; }
+        string OpenedRelease { get; }
+        void SetReleaseFixture(string tag);
+        void ResetReleaseFixture();
+        bool PromptOpen { get; }
+        void SaveChanges();
+        void RequestExit();
+        void Click(float x, float y);
+        string TakeCopiedIp();
         void ShowRoomExamples();
         void SelectRoomExample();
         void CheckRoomExample();

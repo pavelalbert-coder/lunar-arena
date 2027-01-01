@@ -1,7 +1,6 @@
 using Lunar.Matches;
 using Lunar.Interface;
 using Lunar.Simulation;
-using static UnityEngine.Mathf;
 
 public partial class LunarArena
 {
@@ -22,15 +21,27 @@ public partial class LunarArena
 
         internal void Open(Page p)
         {
+            if (!MenuNavigation.IsSettings(p)) arena.settingsEdit = null;
+            else if (!MenuNavigation.IsSettings(Current)) arena.settingsEdit = new SettingsEdit(arena);
             if (Current == Page.History && p != Page.History) System.Array.Clear(arena.historyRows,0,arena.historyRows.Length);
             if (p == Page.Stats && !MenuNavigation.IsStats(Current)) arena.BeginStats();
-            if (p == Page.Hangar)
-                arena.selected = Clamp(arena.selected, 0, GameRules.ModelCount-1);
+            if (p == Page.Hangar && Current != Page.Compare)
+                arena.selected = (int)TankModel.Swift;
             if (arena.data.users.Count == 0 && p == Page.Home) p = Page.Profiles;
             if (p == Page.Profiles && !(Current == Page.Exit && arena.data.users.Count == 0 && arena.draft != null)) arena.BeginProfiles();
             if (Current == Page.Audio && p != Current) arena.sound.StopPreview();
-            arena.settingFocus = p == Page.Graphics || p == Page.Network ? 2 : 0;
-            if (p != Page.Profiles) arena.profileFromRoom = false;
+            if (MenuNavigation.IsSettings(p))
+            {
+                arena.settingFocus = 0;
+                arena.widgets.StartSettingsTab();
+            }
+            if (p != Page.Profiles) arena.profileFromRoom = arena.lostWhileEditing = false;
+            if (p == Page.Host)
+            {
+                arena.hostRoom = arena.preferences.room;
+                arena.hostPort = arena.preferences.port;
+                arena.listRoom = arena.preferences.visible;
+            }
             SetPage(p);
             arena.selectedMode = p == Page.Local && !arena.CanStart(2) ? 1 : 0;
             arena.widgets.ResetFocus();
@@ -86,7 +97,7 @@ public partial class LunarArena
         {
             if (Current == Page.Exit && arena.data.users.Count == 0) { Open(Page.Profiles); return; }
             if (Current == Page.Profiles && arena.ProfileBack()) return;
-            if (Current == Page.Profiles && arena.profileFromRoom) { arena.LeaveEditor(); return; }
+            if (Current == Page.Profiles) { arena.LeaveEditor(); return; }
             if (arena.bind >= 0)
             {
                 arena.bind = -1;
@@ -109,8 +120,12 @@ public partial class LunarArena
                 return;
             }
 
-            if (MenuNavigation.IsSettings(Current) && Current != Page.Defaults)
-                arena.ApplySettings();
+            if (MenuNavigation.IsSettings(Current))
+            {
+                if (arena.EditChanged) arena.AskChanges(Back);
+                else Open(arena.mode == State.Paused ? Page.Pause : Page.Home);
+                return;
+            }
             if (arena.mode == State.End)
             {
                 if (Current == Page.Round)

@@ -101,6 +101,7 @@ public partial class LunarArena : MonoBehaviour
         hud = new BattleHud(eye, shop, match, feed, PaintFor);
         shop.Settle(ground);
         InitMenu();
+        CheckAtStartup();
         if (!Application.isEditor && !GameAudio.Automated)
             Application.wantsToQuit += RequestWindowExit;
     }
@@ -108,6 +109,7 @@ public partial class LunarArena : MonoBehaviour
     private void OnDestroy()
     {
         Application.wantsToQuit -= RequestWindowExit;
+        updateRequest?.Cancel();
         saves.Dispose();
         if (aimIcon) Destroy(aimIcon);
         if (brainIcon) Destroy(brainIcon);
@@ -251,20 +253,25 @@ public partial class LunarArena : MonoBehaviour
         eye.transform.position = new Vector3(0, 30, duel.field.h + top - eye.orthographicSize);
     }
 
+    private void MuteShortcut()
+    {
+        if (bind >= 0 || widgets.Editing) return;
+        if (mode != State.Fight && mode != State.Paused && page != Page.Home && page != Page.Audio && page != Page.Round)
+            return;
+        muted = !muted;
+        ApplyAudio();
+    }
+
     private void Update()
     {
-        if (windowExit)
+        if (windowExit || prompt != Prompt.None)
         {
             if (net != null) LanUpdate();
-            if (Down(KeyCode.Escape)) CancelWindowExit();
+            if (Down(KeyCode.Escape)) Back();
             else MenuInput();
             return;
         }
-        if (bind < 0 && (mode == State.Fight || mode == State.Paused || page == Page.Home || page == Page.Audio || page == Page.Round) && Down(KeyCode.M))
-        {
-            muted = !muted;
-            ApplyAudio();
-        }
+        if (Down(KeyCode.M)) MuteShortcut();
         if (LanUpdate() || ModeInput())
             return;
         ResizeEye();

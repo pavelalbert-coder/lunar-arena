@@ -193,34 +193,41 @@ namespace Lunar.Simulation
             return false;
         }
 
-        private void Prime(float x, float z, float radius, int source)
+        private static bool MinePrecedes(Mine a, Mine b) =>
+            a.x != b.x ? a.x < b.x : a.z != b.z ? a.z < b.z : a.source < b.source;
+
+        private void Prime(float x, float z, float radius, int source, float time)
         {
             Mine nearest = null;
             float best = Sq(radius);
             foreach (var m in mines)
             {
                 float r = Delta(x, z, m.x, m.z);
-                if (r <= best && !Shield(x, z, m.x, m.z))
-                {
-                    nearest = m;
-                    best = r;
-                }
+                if (r > best || (r == best && nearest != null && !MinePrecedes(m, nearest))) continue;
+                if (Shield(x, z, m.x, m.z)) continue;
+                nearest = m;
+                best = r;
             }
 
             if (nearest == null)
                 return;
             if (nearest.fuse < 0)
                 nearest.source = source;
-            nearest.fuse = 0;
+            nearest.fuse = time;
+            ArmChain(x, z, radius, source, time);
+        }
+
+        private void ArmChain(float x, float z, float radius, int source, float time)
+        {
             foreach (var m in mines)
                 if (m.fuse < 0 && Delta(x, z, m.x, m.z) <= Sq(radius) && !Shield(x, z, m.x, m.z))
                 {
                     m.source = source;
-                    m.fuse = ExplosionRules.ChainDelay;
+                    m.fuse = time + ExplosionRules.ChainDelay;
                 }
         }
 
-        private void Detonate(float x, float z, int source, int bombTiles = ExplosionRules.MineCode)
+        private void Detonate(float x, float z, int source, float time, int bombTiles = ExplosionRules.MineCode)
         {
             // A chained mine always has its own one-tile radius, regardless of its source.
             float radius = ExplosionRules.DamageRadius(bombTiles);
@@ -248,70 +255,87 @@ namespace Lunar.Simulation
                 }
 
             if (field.dynamicPhysics) Shock(x, z, null, ExplosionRules.ShockRadius(bombTiles));
-            foreach (var other in mines)
-                if (other.fuse < 0 && Delta(x, z, other.x, other.z) <= Sq(radius) && !Shield(x, z, other.x, other.z))
+            ArmChain(x, z, radius, source, time);
+        }
+
+        // Fuses are offsets from the start of this tick, including newly triggered chains.
+        // On exact ties, resolve mines by position, then the bomb, then shells by player slot.
+        private bool DetonateDue(float limit, float bombTime)
+        {
+            float first = bomb == null ? float.PositiveInfinity : bombTime;
+            int next = -1;
+            if (field.mines)
+                for (int i = 0; i < mines.Count; i++)
                 {
-                    other.source = source;
-                    other.fuse = ExplosionRules.ChainDelay;
+                    var mine = mines[i];
+                    if (mine.fuse < 0 || mine.fuse > limit || mine.fuse > first) continue;
+                    if (mine.fuse == first && next >= 0 && !MinePrecedes(mine, mines[next])) continue;
+                    first = mine.fuse;
+                    next = i;
                 }
+
+            if (next >= 0)
+            {
+                var mine = mines[next];
+                mines.RemoveAt(next);
+                Detonate(mine.x, mine.z, mine.source, first);
+            }
+            else if (first <= limit)
+            {
+                var landed = bomb;
+                bomb = null;
+                Detonate(landed.x, landed.z, ExplosionRules.BombSource, first, landed.tiles);
+            }
+            else return false;
+            return true;
         }
 
         private void MineStep(float dt)
         {
+            // Advance each surviving fuse once. Tank contacts use end-of-tick positions.
+            bool contact = false;
             foreach (var m in mines)
             {
-                if (m.fuse > 0)
-                    m.fuse = Max(0, m.fuse - dt);
-                if (m.fuse < 0 && Occupied(m.x, m.z, 1.03f))
+                if (m.fuse >= 0) m.fuse -= dt;
+                else if (Occupied(m.x, m.z, 1.03f))
+                {
                     m.fuse = 0;
-            }
-            DetonateDue(0);
-        }
-
-        private bool DetonateDue(float seconds)
-        {
-            int count = mines.Count;
-            for (int n = mines.Count - 1; n >= 0; n--)
-                if (mines[n].fuse >= 0 && mines[n].fuse <= seconds)
-                {
-                    var m = mines[n];
-                    mines.RemoveAt(n);
-                    Detonate(m.x, m.z, m.source);
+                    contact = true;
                 }
-            return mines.Count != count;
+            }
+            if (contact)
+                while (DetonateDue(0, float.PositiveInfinity)) { }
         }
 
-        private void BombStep(float dt)
+        private float AdvanceBombTimer(float dt)
         {
+            if (events == null || !field.bombs) return float.PositiveInfinity;
             bombClock -= dt;
-            if (bomb == null)
-            {
-                if (bombClock > 0 || ResolvingRound) return;
-                bombClock = events.Next(15, 26) * field.bombInterval;
-                for (int n = 0; n < 80; n++)
-                {
-                    float x = events.Next(1, W - 1) * 2 - (W - 1), z = events.Next(1, H - 1) * 2 - (H - 1);
-                    if (Abs(x) > W - 6 || !Free(x, z, .78f)) continue;
-                    bomb = new Bomb { x = x, z = z, tiles = ExplosionRules.SizeForRoll(bombSizes.Next(100)) };
-                    effect?.Invoke("warning", x, z, 0);
-                    break;
-                }
-                return;
-            }
-
+            if (bomb == null) return float.PositiveInfinity;
+            float deadline = Min(dt, bomb.eta + bomb.remaining);
             if (bomb.eta > 0)
             {
                 bomb.eta -= dt;
-                if (bomb.eta > .00001f) return;
+                if (bomb.eta > .00001f) return float.PositiveInfinity;
                 dt = Max(0, -bomb.eta);
                 bomb.eta = 0;
                 effect?.Invoke("touchdown", bomb.x, bomb.z, 0);
             }
             bomb.remaining -= dt;
-            if (bomb.remaining > .00001f) return;
-            var landed = bomb;
-            bomb = null;
-            Detonate(landed.x, landed.z, ExplosionRules.BombSource, landed.tiles);
+            return bomb.remaining > .00001f ? float.PositiveInfinity : deadline;
+        }
+
+        private void SpawnBomb()
+        {
+            bombClock = events.Next(15, 26) * field.bombInterval;
+            for (int n = 0; n < 80; n++)
+            {
+                float x = events.Next(1, W - 1) * 2 - (W - 1), z = events.Next(1, H - 1) * 2 - (H - 1);
+                if (Abs(x) > W - 6 || !Free(x, z, .78f)) continue;
+                bomb = new Bomb { x = x, z = z, tiles = ExplosionRules.SizeForRoll(bombSizes.Next(100)) };
+                effect?.Invoke("warning", x, z, 0);
+                break;
+            }
         }
 
         private void GateStep(float dt)
@@ -395,15 +419,14 @@ namespace Lunar.Simulation
             }
         }
 
-        private void EventsStep(float dt)
+        private void EventsStep(float dt, float bombTime)
         {
-            if (events == null)
-                return;
-            if (field.mines)
-                MineStep(dt);
-            if (field.bombs) BombStep(dt);
-            if (field.gates)
-                GateStep(dt);
+            if (events == null) return;
+            while (DetonateDue(dt, bombTime)) { }
+            if (field.mines) MineStep(dt);
+            if (field.bombs && bomb == null && float.IsPositiveInfinity(bombTime) && bombClock <= 0 && !ResolvingRound)
+                SpawnBomb();
+            if (field.gates) GateStep(dt);
         }
     }
 }

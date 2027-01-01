@@ -19,7 +19,8 @@ namespace Lunar.Diagnostics
     {
         private bool CheckContracts()
         {
-            var original = new MatchOptions{bots = 1};
+            var original = new MatchOptions();
+            original.Format(2, 1);
             for (int i = 0; i < MatchOptions.BonusCount; i++)
                 original.Bonuses[i] = new BonusSetting(i % 2 == 0, i % 3);
             original[2].Model = 1;
@@ -42,11 +43,24 @@ namespace Lunar.Diagnostics
                     buffer.Position = 0;
                     var remote = new MatchOptions();
                     valid &= RoomCodec.Read(new System.IO.BinaryReader(buffer), remote, room) == 123 &&
+                             remote[2].Skill == (int)Difficulty.Private &&
                              remote.NameOf(2) == clone.NameOf(2) && remote.Physics == level && new MatchController().CreateDuel(remote, battleView.Specs, 2, false).field.physics == level;
                     for (int i = 0; i < MatchOptions.BonusCount; i++)
                         valid &= remote.Bonuses[i].enabled == original.Bonuses[i].enabled &&
                                  remote.Bonuses[i].rate == original.Bonuses[i].rate;
                 }
+            }
+            // Older hosts can send retired IDs interleaved with Collector and Random.
+            var legacy = original.Copy();
+            legacy.bots = 6;
+            legacy.style = new[] {13, 13, 6, 10, 11, 12, 13, 3};
+            using (var buffer = new System.IO.MemoryStream())
+            {
+                RoomCodec.Write(new System.IO.BinaryWriter(buffer), legacy, 123);
+                buffer.Position = 0;
+                var remote = new MatchOptions();
+                RoomCodec.Read(new System.IO.BinaryReader(buffer), remote, room);
+                valid &= System.Linq.Enumerable.SequenceEqual(remote.style, new[] {13, 13, 5, 5, 11, 5, 13, 3});
             }
             var simulation = new MatchOptions { local = 0, bots = 8 };
             var used = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
@@ -62,6 +76,7 @@ namespace Lunar.Diagnostics
             valid &= GameText.Random.Get(false) != GameText.Random.Get(true) && MenuNavigation.Settings.Length == 7;
             valid &= CheckTankProfiles();
             valid &= CheckLocalizedChoices();
+            valid &= CheckPersonalitySelection();
             var bindings = TankInput.Defaults();
             TankInput.Bind(bindings, 4, KeyCode.LeftShift);
             TankInput.Bind(bindings, 9, KeyCode.Keypad0);
@@ -150,9 +165,9 @@ namespace Lunar.Diagnostics
                     GameText.PlayerTeamTankKillsDamageAccuracyDeaths.Get(en).Length != 7 ||
                     GameText.TankTeamModelLevelPersonalityOrderBanksBreache.Get(en).Length != 8 ||
                     actions.Length != TankInput.Offset(1) || actions[4] != (en ? "Fire" : "Střelba") ||
-                    levels.Length != GameRules.RandomSkill + 1 || roles.Length != GameRules.RandomStyle + 1 ||
+                    levels.Length != GameRules.RandomSkill + 1 || roles.Length != GameRules.PersonalityCount + 1 ||
                     levels[GameRules.RandomSkill] != (en ? "Random" : "Náhodná") ||
-                    roles[GameRules.RandomStyle] != levels[GameRules.RandomSkill] ||
+                    roles[GameRules.PersonalityCount] != levels[GameRules.RandomSkill] ||
                     physics.Length != System.Enum.GetNames(typeof(PhysicsLevel)).Length ||
                     physics[(int)PhysicsLevel.Standard] != (en ? "Standard" : "Standardní"))
                 {
@@ -229,11 +244,12 @@ namespace Lunar.Diagnostics
             return true;
         }
 
-        private static bool CheckSavedData()
+        private static bool CheckSettingsDefaults(out Preferences settings)
         {
+            settings = null;
             if (SaveRepository.Decode<Store>("{broken") != null ||
                 SaveRepository.Decode<Preferences>("") != null) return false;
-            var settings = SaveRepository.Decode<Preferences>("{\"quality\":55,\"display\":-1,\"fps\":7,\"res\":42,\"shadows\":false}");
+            settings = SaveRepository.Decode<Preferences>("{\"quality\":55,\"display\":-1,\"fps\":7,\"res\":42,\"shadows\":false}");
             if (settings == null) return false;
             settings.Normalize();
             if (settings.quality != 2 || settings.fps != 1 || settings.res != 1 ||
@@ -249,102 +265,163 @@ namespace Lunar.Diagnostics
             roster.keys = TankInput.Defaults();
             roster.model[1] = -1;
             if (MatchOptions.ValidRoster(roster)) return false;
+            return true;
+        }
 
+        private static bool WriteLegacyProfile(string dir, Preferences settings, out MatchOptions match, out Store store)
+        {
+            match = null;
+            using var writer = new SaveRepository(dir, 1);
+            store = writer.LoadProfiles();
+            if (store.users.Count != 0 || writer.ReadOnly) return false;
+            match = writer.LoadMatch();
+            var defaults = writer.LoadPreferences();
+            if (Application.companyName != "Lunar Arena Project" || Application.productName != "Lunar Arena" ||
+                !match.en || !System.Linq.Enumerable.SequenceEqual(match.keys, TankInput.Defaults()) ||
+                !System.Linq.Enumerable.SequenceEqual(defaults.volumes, AudioProfiles.Presets[0]) ||
+                defaults.audioProfile != 0 || !defaults.stereo || !defaults.adaptiveMusic ||
+                defaults.res != 0 || defaults.display != 1 || defaults.quality != 2 || defaults.fps != 1 ||
+                !defaults.shadows || !defaults.effects) return false;
+            settings.volumes[0] = 37;
+            match.Format(1, 3);
+            for (int i = match.local; i < GameRules.MaxTanks; i++)
+                if (match[i].Skill != (int)Difficulty.Private) return false;
+            match[1].Skill = GameRules.RandomSkill;
+            match[2].Skill = (int)Difficulty.Captain;
+            // Simulate older local and simulation saves, including both sides of the gap in IDs.
+            match[1].Style = 6;
+            match[2].Style = 11;
+            var sim = match.Copy();
+            sim.Format(0, 6);
+            if (!System.Array.TrueForAll(sim.level, skill => skill == GameRules.RandomSkill)) return false;
+            sim[0].Skill = (int)Difficulty.Recruit;
+            sim.style = new[] {7, 8, 9, 10, 11, 12, 13, 0};
+            match.roundCount = 8;
+            match.Bonuses[1] = new BonusSetting(false, 2);
+            match.Bonuses[3] = new BonusSetting(true, 0);
+            match.mines = 0;
+            match.Physics = PhysicsLevel.Chaos;
+            match.model[0] = (int)TankModel.Swift;
+            store.users.Add(new Profile { name = "Player", model = (int)TankModel.Titan });
+            match.names[0] = "Player";
+            store.Record("Player", new MatchLog
+            {
+                names = new[]{"Player", "NPC-test"}, humans = 1, models = new[]{1, 2}, sides = new[]{0, 1},
+                kills = new int[2], hits = new int[2], shots = new int[2],
+                damage = new int[2], deaths = new int[2]
+            }, 0, false);
+            // Leaving simulation transfers its language, bindings and HUD choices to the local match.
+            sim.en = false;
+            sim.keys[0] = KeyCode.I;
+            sim.hideTankNames = true;
+            sim.Bonuses[4] = new BonusSetting(false, 0);
+            settings.room = "ArenaTest";
+            writer.Save(sim, match, null, settings, store);
+            if (writer.WriteFailed || match.en || match.keys[0] != KeyCode.I || !match.hideTankNames)
+            {
+                Debug.LogError("Simulation settings did not carry over to the local match.");
+                return false;
+            }
+            match.roundCount = 9;
+            writer.Save(match, null, null, settings, store);
+            return !writer.WriteFailed;
+        }
+
+        private static bool CheckMigratedProfile(string dir, string file)
+        {
+            using var reader = new SaveRepository(dir, 1);
+            using var other = new SaveRepository(dir, 2);
+            var loaded = reader.LoadMatch();
+            var copy = reader.LoadProfiles();
+            var restored = new MatchOptions { local = 0, bots = 2 };
+            reader.LoadSimulation(restored);
+            loaded.Format(1, 3);
+            if (loaded[1].Skill != GameRules.RandomSkill || loaded[2].Skill != (int)Difficulty.Captain ||
+                loaded[3].Skill != (int)Difficulty.Private || restored[0].Skill != (int)Difficulty.Recruit ||
+                restored[1].Skill != GameRules.RandomSkill) return false;
+            if (loaded[1].Style != (int)Personality.Balanced || loaded[2].Style != (int)Personality.Collector ||
+                loaded[3].Style != GameRules.RandomStyle ||
+                !System.Linq.Enumerable.SequenceEqual(restored.style, new[] {5, 5, 5, 5, 11, 5, 13, 0})) return false;
+            if (loaded.en || loaded.keys[0] != KeyCode.I || reader.LoadPreferences().volumes[0] != 37 ||
+                reader.LoadPreferences().shadows || !other.LoadMatch().en) return false;
+            if (reader.ReadOnly || !loaded.hideTankNames || loaded.roundCount != 9 || loaded.Physics != PhysicsLevel.Chaos ||
+                loaded.Bonuses[1].enabled || loaded.Bonuses[1].rate != 2 || loaded.mines != 0 ||
+                !loaded.Bonuses[3].enabled || loaded.Bonuses[3].rate != 0 ||
+                restored.Bonuses[4].enabled || restored.Bonuses[4].rate != 0 || !loaded.Bonuses[4].enabled ||
+                loaded.model[0] != (int)TankModel.Swift || loaded.names[0] != "Player" ||
+                restored.bots != 6 || reader.LoadPreferences().room != "ArenaTest" ||
+                copy.users.Count != 1 || copy.users[0].model != (int)TankModel.Titan ||
+                copy.users[0].stats.Totals(2, 1).matches != 1 || copy.users[0].stats.recent.Count != 1 ||
+                other.LoadProfiles().users.Count != 0) return false;
+            Debug.Log("PUBLIC PROFILE ROUND TRIP OK");
+            // The first save migrates retired IDs. CheckRepair needs the resulting clean snapshot.
+            string previous = System.IO.File.ReadAllText(file);
+            reader.Save(loaded, null, null, reader.LoadPreferences(), copy);
+            if (reader.WriteFailed || !System.Array.Exists(System.IO.Directory.GetFiles(dir, "*.bak"),
+                backup => System.IO.File.ReadAllText(backup) == previous)) return false;
+            return System.IO.File.ReadAllText(file) != previous;
+        }
+
+        private static bool CheckInvalidSave(string dir, string file, string json, MatchOptions match,
+            Preferences settings, Store store)
+        {
+            foreach (var invalid in new[]{ "{broken", json.Replace("\"schema\":1", "\"schema\":999") })
+            {
+                System.IO.File.WriteAllText(file, invalid);
+                using var guarded = new SaveRepository(dir, 1);
+                if (guarded.Save(match, null, null, settings, store) || !guarded.ReadOnly || guarded.HasSavedProfile ||
+                    guarded.Issue != SaveIssue.InvalidData || guarded.RetryLoad() ||
+                    guarded.Save(match, null, null, settings, store, retry: true) ||
+                    guarded.Warning(false) != GameText.ReadOnlySave.Get(false) ||
+                    guarded.Warning(true) != GameText.ReadOnlySave.Get(true) || System.IO.File.ReadAllText(file) != invalid) return false;
+                // Simulate the owner restoring a readable snapshot outside the game.
+                System.IO.File.WriteAllText(file, json);
+                if (!guarded.RetryLoad() || guarded.ReadOnly || !guarded.HasSavedProfile ||
+                    guarded.LoadProfiles().Find("Player") != 0 || System.IO.File.ReadAllText(file) != json) return false;
+            }
+            return true;
+        }
+
+        private static bool CheckBlockedSave(string dir, MatchOptions match, Preferences settings, Store store)
+        {
+            var blocked = System.IO.Path.Combine(dir, "blocked");
+            using var retry = new SaveRepository(blocked, 1);
+            retry.LoadMatch();
+            var obstacle = System.IO.Path.Combine(blocked, "player-1.json");
+            System.IO.Directory.CreateDirectory(obstacle);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (retry.Save(match, null, null, settings, store, retry: attempt > 0) ||
+                    !retry.WriteFailed || !retry.ReadOnly || System.IO.Directory.GetFiles(blocked, "*.tmp").Length != 0 ||
+                    retry.Warning(false) != GameText.SaveFailed.Get(false) ||
+                    retry.Warning(true) != GameText.SaveFailed.Get(true)) return false;
+            }
+            System.IO.Directory.Delete(obstacle);
+            if (!retry.Save(match, null, null, settings, store, retry: true) ||
+                retry.WriteFailed || retry.Warning(false) != null || retry.Warning(true) != null ||
+                !System.IO.File.Exists(obstacle))
+                return false;
+            return true;
+        }
+
+        private static bool CheckSavedData()
+        {
+            if (!CheckSettingsDefaults(out var settings)) return false;
             string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Arena-" + System.Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(dir);
             try
             {
-                if (!CheckLanDisplay(System.IO.Path.Combine(dir, "display"))) return false;
-                using var writer = new SaveRepository(dir, 1);
-                var store = writer.LoadProfiles();
-                if (store.users.Count != 0 || writer.ReadOnly) return false;
-                var match = writer.LoadMatch();
-                var defaults = writer.LoadPreferences();
-                if (Application.companyName != "Lunar Arena Project" || Application.productName != "Lunar Arena" ||
-                    !match.en || !System.Linq.Enumerable.SequenceEqual(match.keys, TankInput.Defaults()) ||
-                    !System.Linq.Enumerable.SequenceEqual(defaults.volumes, AudioProfiles.Presets[0]) ||
-                    defaults.audioProfile != 0 || !defaults.stereo || !defaults.adaptiveMusic ||
-                    defaults.res != 0 || defaults.display != 1 || defaults.quality != 2 || defaults.fps != 1 ||
-                    !defaults.shadows || !defaults.effects) return false;
-                settings.volumes[0] = 37;
-                match.roundCount = 8;
-                match.Bonuses[1] = new BonusSetting(false, 2);
-                match.Bonuses[3] = new BonusSetting(true, 0);
-                match.mines = 0;
-                match.Physics = PhysicsLevel.Chaos;
-                match.model[0] = (int)TankModel.Swift;
-                store.users.Add(new Profile { name = "Player", model = (int)TankModel.Titan });
-                match.names[0] = "Player";
-                store.Record("Player", new MatchLog
-                {
-                    names = new[]{"Player", "NPC-test"}, humans = 1, models = new[]{1, 2}, sides = new[]{0, 1},
-                    kills = new int[2], hits = new int[2], shots = new int[2],
-                    damage = new int[2], deaths = new int[2]
-                }, 0, false);
-                var sim = new MatchOptions { local = 0, bots = 6 };
-                // Leaving simulation transfers its language, bindings and HUD choices to the local match.
-                sim.en = false;
-                sim.keys[0] = KeyCode.I;
-                sim.hideTankNames = true;
-                sim.Bonuses[4] = new BonusSetting(false, 0);
-                settings.room = "ArenaTest";
-                writer.Save(sim, match, null, settings, store);
-                if (writer.WriteFailed || match.en || match.keys[0] != KeyCode.I || !match.hideTankNames)
-                {
-                    Debug.LogError("Simulation settings did not carry over to the local match.");
-                    return false;
-                }
-                match.roundCount = 9;
-                writer.Save(match, null, null, settings, store);
-                writer.Dispose();
-                using var reader = new SaveRepository(dir, 1);
-                using var other = new SaveRepository(dir, 2);
-                var loaded = reader.LoadMatch();
-                var copy = reader.LoadProfiles();
-                var restored = new MatchOptions { local = 0, bots = 2 };
-                reader.LoadSimulation(restored);
-                if (loaded.en || loaded.keys[0] != KeyCode.I || reader.LoadPreferences().volumes[0] != 37 ||
-                    reader.LoadPreferences().shadows || !other.LoadMatch().en) return false;
-                if (reader.ReadOnly || !loaded.hideTankNames || loaded.roundCount != 9 || loaded.Physics != PhysicsLevel.Chaos ||
-                    loaded.Bonuses[1].enabled || loaded.Bonuses[1].rate != 2 || loaded.mines != 0 ||
-                    !loaded.Bonuses[3].enabled || loaded.Bonuses[3].rate != 0 ||
-                    restored.Bonuses[4].enabled || restored.Bonuses[4].rate != 0 || !loaded.Bonuses[4].enabled ||
-                    loaded.model[0] != (int)TankModel.Swift || loaded.names[0] != "Player" ||
-                    restored.bots != 6 || reader.LoadPreferences().room != "ArenaTest" ||
-                    copy.users.Count != 1 || copy.users[0].model != (int)TankModel.Titan ||
-                    copy.users[0].stats.Totals(2, 1).matches != 1 || copy.users[0].stats.recent.Count != 1 ||
-                    other.LoadProfiles().users.Count != 0) return false;
-                Debug.Log("PUBLIC PROFILE ROUND TRIP OK");
-                reader.Dispose();
+                if (!CheckMemoryOnly() || !CheckLanDisplay(System.IO.Path.Combine(dir, "display"))) return false;
+                if (!WriteLegacyProfile(dir, settings, out var match, out var store)) return false;
                 var file = System.IO.Path.Combine(dir, "player-1.json");
+                if (!CheckMigratedProfile(dir, file)) return false;
                 string json = System.IO.File.ReadAllText(file);
                 if (json.Contains("NPC-test")) return false;
-                foreach (var invalid in new[]{ "{broken", json.Replace("\"schema\":1", "\"schema\":999") })
-                {
-                    System.IO.File.WriteAllText(file, invalid);
-                    using var guarded = new SaveRepository(dir, 1);
-                    guarded.Save(match, null, null, settings, store);
-                    if (!guarded.ReadOnly || guarded.Warning(false) != GameText.ReadOnlySave.Get(false) ||
-                        guarded.Warning(true) != GameText.ReadOnlySave.Get(true) || System.IO.File.ReadAllText(file) != invalid) return false;
-                }
-                if (!CheckRepair(dir, file, json) || !CheckLockedSave(dir, file) || !CheckRepeatedSave(dir)) return false;
-                var blocked = System.IO.Path.Combine(dir, "blocked");
-                using var retry = new SaveRepository(blocked, 1);
-                retry.LoadMatch();
-                var obstacle = System.IO.Path.Combine(blocked, "player-1.json");
-                System.IO.Directory.CreateDirectory(obstacle);
-                for (int attempt = 0; attempt < 2; attempt++)
-                {
-                    retry.Save(match, null, null, settings, store);
-                    if (!retry.WriteFailed || retry.ReadOnly || System.IO.Directory.GetFiles(blocked, "*.tmp").Length != 0 ||
-                        retry.Warning(false) != GameText.SaveFailed.Get(false) ||
-                        retry.Warning(true) != GameText.SaveFailed.Get(true)) return false;
-                }
-                System.IO.Directory.Delete(obstacle);
-                retry.Save(match, null, null, settings, store);
-                if (retry.WriteFailed || retry.Warning(false) != null || retry.Warning(true) != null ||
-                    !System.IO.File.Exists(obstacle))
-                    return false;
+                Debug.Log("NPC SAVE MIGRATION CHECK OK");
+                if (!CheckInvalidSave(dir, file, json, match, settings, store)) return false;
+                if (!CheckRepair(dir, file, json) || !CheckLockedSave(dir, file) || !CheckRepeatedSave(dir) ||
+                    !CheckLockedStart(dir) || !CheckFirstWrite(dir) || !CheckUnreadableStart(dir, json)) return false;
+                if (!CheckBlockedSave(dir, match, settings, store)) return false;
                 Debug.Log("SAVE CHECK OK");
                 return true;
             }
@@ -352,6 +429,36 @@ namespace Lunar.Diagnostics
             {
                 System.IO.Directory.Delete(dir, true);
             }
+        }
+
+        private static bool CheckPersonalitySelection()
+        {
+            var state = Random.state;
+            try
+            {
+                Random.InitState(602);
+                var match = new MatchController();
+                var options = new MatchOptions { local = 0, bots = GameRules.MaxTanks };
+                var drawn = new System.Collections.Generic.HashSet<int>();
+                for (int index = 0; index < GameRules.PersonalityCount; index++)
+                {
+                    int style = GameRules.PersonalityAt(index);
+                    options[0].Style = style;
+                    match.Begin(options);
+                    if (match.Personalities[0] != style) return false;
+                    for (int i = 1; i < options.Count; i++)
+                    {
+                        if (options[i].Style != GameRules.RandomStyle) return false;
+                        drawn.Add(match.Personalities[i]);
+                    }
+                }
+                if (drawn.Count != GameRules.PersonalityCount) return false;
+                for (int i = 0; i < GameRules.PersonalityCount; i++)
+                    if (!drawn.Contains(GameRules.PersonalityAt(i))) return false;
+                Debug.Log("NPC PERSONALITY CHECK OK");
+                return true;
+            }
+            finally { Random.state = state; }
         }
 
         private static bool CheckRoundCodec()
@@ -362,7 +469,7 @@ namespace Lunar.Diagnostics
             sender.Score[1] = 1;
             sender.Models[1] = 2;
             sender.Skills[0] = 5;
-            sender.Personalities[1] = 12;
+            sender.Personalities[1] = 12; // Older host, retired personality.
             var guest = new MatchController();
             var copy = new MatchOptions();
             guest.Points[0] = 170;
@@ -383,7 +490,7 @@ namespace Lunar.Diagnostics
                     RoundCodec.Read(reader, guest, copy);
                     if (stream.Position != stream.Length || guest.MapSeed != 8102 || copy.planet != 4 ||
                         guest.Round != round || guest.Score[0] != 2 || guest.Score[1] != 1 ||
-                        guest.Models[1] != 2 || guest.Skills[0] != 5 || guest.Personalities[1] != 12 ||
+                        guest.Models[1] != 2 || guest.Skills[0] != 5 || guest.Personalities[1] != (int)Personality.Balanced ||
                         guest.Points[0] != (round == 0 ? 0 : 170)) return false;
                 }
             }
@@ -750,7 +857,7 @@ namespace Lunar.Diagnostics
                     {
                         matchHost.MatchOptions[i].Model = GameRules.RandomModel;
                         matchHost.MatchOptions[i].Skill = i;
-                        matchHost.MatchOptions[i].Style = 12 - i;
+                        matchHost.MatchOptions[i].Style = GameRules.PersonalityAt(GameRules.PersonalityCount - 1 - i);
                     }
                 }
                 networkHost.Net.Listen(IPAddress.Loopback, port, new LanRoom{cap = total, coop = coop, name = "Check"}, false, battleView.Now);
@@ -968,7 +1075,8 @@ namespace Lunar.Diagnostics
                     {
                         valid &= matchHost.MatchOptions.bots == 3 && matchHost.MatchOptions.local == 3 && matchHost.MatchOptions.icons[2] == 6;
                         for (int i = 0; i < 3; i++)
-                            valid &= initialNames[3+i] == sceneView.Hud.PlayerName(3+i) && battleView.Match.Skills[3+i] == i && battleView.Match.Personalities[3+i] == 12-i &&
+                            valid &= initialNames[3+i] == sceneView.Hud.PlayerName(3+i) && battleView.Match.Skills[3+i] == i &&
+                                battleView.Match.Personalities[3+i] == GameRules.PersonalityAt(GameRules.PersonalityCount - 1 - i) &&
                                 matchHost.MatchOptions[3+i].Model == GameRules.RandomModel;
                         Debug.Log("COOP CHECK " + (valid ? "OK" : "FAILED"));
                     }

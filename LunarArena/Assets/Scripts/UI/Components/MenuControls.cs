@@ -11,8 +11,12 @@ namespace Lunar.Interface
     {
         private readonly System.Action click;
         private GUIStyle input;
+        // A capture queues a click in logical coordinates, without moving the desktop pointer.
+        internal Event TestPointer { private get; set; }
+        internal bool TestFocusNextInput { private get; set; }
+        internal Event TestKey { private get; set; }
         private int focus, buttons, prevButtons;
-        private bool activate;
+        private bool activate, clearInput;
         internal bool Keyboard { get; private set; }
         internal bool HasPaintedButtons => prevButtons > 0;
         internal bool Editing { get; private set; }
@@ -23,6 +27,8 @@ namespace Lunar.Interface
         {
             activate = false;
             focus = 0;
+            clearInput = true;
+            Editing = false;
             Keyboard = false;
         }
 
@@ -40,8 +46,29 @@ namespace Lunar.Interface
             activate = true;
         }
 
-        internal bool Highlights(Rect area, int count) =>
-            Keyboard ? focus >= buttons && focus < buttons + count : area.Contains(Event.current.mousePosition);
+        // A stationary pointer from the previous page must not select a row in the new tab.
+        private Vector2 settingsPointer;
+        private bool settingsHover;
+
+        internal void StartSettingsTab()
+        {
+            settingsPointer = Input.mousePosition;
+            settingsHover = false;
+        }
+
+        internal bool Highlights(Rect area, int count)
+        {
+            var e = Event.current;
+            Vector2 pointer = Input.mousePosition;
+            if (pointer != settingsPointer || e.type == EventType.MouseDown)
+            {
+                settingsPointer = pointer;
+                settingsHover = true;
+                Keyboard = false;
+            }
+            return Keyboard ? focus >= buttons && focus < buttons + count :
+                settingsHover && area.Contains(e.mousePosition);
+        }
 
         internal bool IsFocused(int index) => focus == index;
 
@@ -54,10 +81,21 @@ namespace Lunar.Interface
 
         internal void CancelActivation() => activate = false;
 
-        internal void BeginPass() => buttons = 0;
+        internal void BeginPass()
+        {
+            buttons = 0;
+            if (!clearInput) return;
+            GUIUtility.keyboardControl = 0;
+            clearInput = false;
+        }
 
         internal void EndPass()
         {
+            // An unconsumed click on the panel leaves the text field just like a button click.
+            var pointer = Event.current.type == EventType.Layout && TestPointer != null ? TestPointer : Event.current;
+            if (Editing && pointer.type == EventType.MouseDown && pointer.button == 0)
+                GUIUtility.keyboardControl = 0;
+            if (Event.current.type == EventType.Layout) TestPointer = null;
             if (Event.current.type != EventType.Repaint) return;
             Editing = GUIUtility.keyboardControl != 0;
             prevButtons = buttons;
@@ -106,7 +144,7 @@ namespace Lunar.Interface
 
         internal bool CustomButton(Rect area, out bool hover)
         {
-            var e = Event.current;
+            var e = TestPointer != null && Event.current.type == EventType.Layout ? TestPointer : Event.current;
             if (e.type == EventType.MouseMove) Keyboard = false;
             int id = buttons++;
             bool over = area.Contains(e.mousePosition);
@@ -153,7 +191,23 @@ namespace Lunar.Interface
                 {fontSize = 20, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(14, 8, 0, 0)};
             var rect = new Rect(x + w * .45f, y, w * .55f, 44);
             Frame(rect.x - 1, y - 1, rect.width + 2, 46, cyan);
-            return secret ? GUI.PasswordField(rect, value, '*', max, input) : GUI.TextField(rect, value, max, input);
+            if (secret) return GUI.PasswordField(rect, value, '*', max, input);
+            // UI checks use the real text field and its keyboard focus without sending OS input.
+            if (TestFocusNextInput && Event.current.type == EventType.Repaint)
+            {
+                TestFocusNextInput = false;
+                GUI.SetNextControlName("CaptureInput");
+                string result = GUI.TextField(rect, value, max, input);
+                GUI.FocusControl("CaptureInput");
+                return result;
+            }
+            if (TestKey == null || Event.current.type != EventType.Layout)
+                return GUI.TextField(rect, value, max, input);
+            var previous = Event.current;
+            Event.current = TestKey;
+            TestKey = null;
+            try { return GUI.TextField(rect, value, max, input); }
+            finally { Event.current = previous; }
         }
     }
 }

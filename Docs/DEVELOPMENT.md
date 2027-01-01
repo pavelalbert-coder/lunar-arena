@@ -110,19 +110,19 @@ $tmp = $env:LUNAR_TEMP_DIR
 ./Tests/compile-test.ps1 -Player $build -Editor
 ./Tests/Analyze.ps1 -Player $build -Output "$tmp/analysis"
 ./Tests/Run.ps1 -CoverageDir "$tmp/coverage"
-./Tests/Windows.ps1 -Build $build -Version 1.2.0
-./Tests/Candidate.ps1 -Build $build -Version 1.2.0
+./Tests/Windows.ps1 -Build $build -Version 1.3.0
+./Tests/Candidate.ps1 -Build $build -Version 1.3.0
 ./Tests/UiBoundary.ps1 -Build $build
-./Tests/Branches.ps1 -Build $build -Version 1.2.0 -Output "$tmp/branches"
+./Tests/Branches.ps1 -Build $build -Version 1.3.0 -Output "$tmp/branches"
 ./Tests/Publish.ps1 -Output "$tmp/publish-check"
 ./Tests/ReleaseChecks.ps1 -Player "$build/LunarArena.exe"
 ./Tests/Signing.ps1 -Build $build
 foreach ($language in 'Original','CS','EN') {
-    ./Tests/SaveUpgrade.ps1 -Prior $env:LUNAR_PRIOR_DIR -PriorVersion 1.1.1 -Build $build -Version 1.2.0 -Language $language -Logs "$tmp/upgrade-$language"
+    ./Tests/SaveUpgrade.ps1 -Prior $env:LUNAR_PRIOR_DIR -PriorVersion 1.2.0 -Build $build -Version 1.3.0 -Language $language -Logs "$tmp/upgrade-$language"
 }
 ~~~
 
-Before running the tests, set LUNAR_PRIOR_DIR to the extracted public 1.1.1 ZIP after verifying its hash against the [1.1.1 release](https://github.com/pavelalbert-coder/lunar-arena/releases/tag/v1.1.1). The old player must match the published build ID in Installer/Builds.txt. For installer upgrade tests set LUNAR_PRIOR_DIR and pass -Prior explicitly. Without -Prior the installer test covers first installation, repair, reinstallation, downgrade prevention and removal. With -Prior it checks the input files and version before installing anything.
+Before running the tests, set LUNAR_PRIOR_DIR to the extracted public 1.2.0 ZIP after verifying its hash against the [1.2.0 release](https://github.com/pavelalbert-coder/lunar-arena/releases/tag/v1.2.0). The old player must match the published build ID in Installer/Builds.txt. For installer upgrade tests set LUNAR_PRIOR_DIR and pass -Prior explicitly. Without -Prior the installer test covers first installation, repair, reinstallation, downgrade prevention and removal. With -Prior it checks the input files and version before installing anything.
 
 Windows.ps1 records version, GUID, content fingerprint and public release channel in a sibling .tested.txt file. Retest after any change. Review the separate local, host, guest, co-op and stress logs. Two clients on one PC do not establish physical LAN compatibility. Test two actual PCs on a trusted LAN before publication.
 
@@ -132,13 +132,19 @@ Analyze uses Unity Roslyn and produces analysis.sarif. Verify assembly dependenc
 
 Run and Balance share the source inventory in Tests/SimulationSources.ps1. Update it when moving logic into new source files used by the headless simulation. Verify checks the inventory without starting Unity. The Windows checks compare each loaded tank configuration with Spec.Default and check the lengths and selected positions of localized choices. When tuning a tank, keep the Unity asset and headless defaults in sync.
 
+The balance simulation uses the same initial mine count as the default match. Use `Tests/Balance.ps1 -LegacyMines` only to repeat the historical mine settings. Keep its separate CSV out of comparisons with the new default.
+
 ## Visual and performance tests
 
 Review the controls, binding prompt and reset summary in both languages. The capture opens the first player's fire binding and checks that cancellation preserves the key and focus. On a keyboard, hold actions for both players and check that the corresponding keys light up and clear on release. Check long player names and five-digit ports in the LAN browser and player cards. The Windows checks cover all team splits with two to eight tanks.
 
 Automated UI capture uses synthetic rooms, adapter details and documentation addresses without listening on the LAN. Review the full and closed rooms, the single remaining seat and the hosting port after leaving the join screen. The discovery test sends and receives on loopback. Normal play still uses live discovery. Unity development builds can start PlayerConnection before the game runs, so rendered benchmarks use a fixed executable path under `work/Performance/Player/Game`. Captures use `work/Capture/Player/Game` across languages. Use a separate output directory for each run. Each suite owns its temporary player exclusively and removes it on exit. Windows may prompt on first use of a path. These local checks do not require a firewall exception for the physical LAN.
 
-Keep the visible player in focus throughout capture. Run each test sequentially. Capture verifies the tested player identity, required log markers and each of the 45 expected PNGs at the requested dimensions. Check readability and layout visually, including the first profile, language and reset screens, and bomb countdown. Test fresh English startup before overriding language for screenshots.
+Keep the visible player in focus throughout capture. Run each test sequentially. Capture verifies the tested player identity, required log markers and each of the 57 expected PNGs. Use the default 1280 × 720 and repeat with `-Height 1080` for 1920 × 1080, using separate output folders. Check readability in both languages, including the first profile, read-only and retry dialogs, pending changes, reset and the bomb countdown. Test fresh English startup before overriding language for screenshots.
+
+Check the update badge in `HomeUpdate` and `NetworkUpdate`. These captures use a synthetic version. Tests exercise failed requests, manual checks, cache expiry, version ordering and the destination URL without network access or browser interaction.
+
+The UI checks cover color-only profile edits, save and discard from pause, blocked first profiles and repeated failures followed by a successful retry. They also verify that typing in the room field takes precedence over the mute shortcut and that surrounding spaces in a host address preserve the selected room's seat limit.
 
 ~~~powershell
 ./Tests/Capture.ps1 -Build $build -Language EN -Output "$tmp/ui-en"
@@ -156,9 +162,13 @@ Use 64-bit Windows with .NET Framework 4.8 and PowerShell 7.6 or later for the p
 
 ~~~powershell
 ./Tests/Privacy.ps1 -Output "$tmp/privacy"
+./Tests/SetupUi.ps1
+./Tests/DistributionChecks.ps1
 ./Tests/LanRules.ps1
 ./Tests/Uninstall.ps1
 ~~~
+
+The hidden Setup form test uses synthetic destinations and adapters. On disposable Windows, also verify the registered path and shortcut in Express, switch to Expert to choose a folder and LAN adapter, then switch back. Express must restore the original path and request no firewall changes. Use Expert for the separate LAN checks below.
 
 For an upgrade check, supply the original published Setup and its independently verified SHA-256. The test runs its package methods in two fresh scratch directories, once for each folder selection. It checks the original and replacement uninstallers, shortcut, repair, removal and preservation of an unrelated file. It never starts the Setup UI or changes the live registry or firewall. The local probe uses a small synthetic target and a simulated registry.
 
@@ -171,19 +181,21 @@ Both packaging and distribution verification inspect PE CodeView paths, local id
 For an authorized release only, use the tested player and a fresh destination.
 
 ~~~powershell
-./Installer/Build.ps1 -Version 1.2.0 -Portable
-./Tests/Distribution.ps1 -Build $build -Distribution $env:LUNAR_OUTPUT_DIR -Version 1.2.0
-./Installer/Test.ps1 -Version 1.2.0
-./Installer/Test.ps1 -Version 1.2.0 -Prior 1.1.1
-./Installer/Test.ps1 -Version 1.2.0 -PriorSetup $previousSetup -PriorSetupSha256 $publishedHash
-Get-FileHash "$env:LUNAR_OUTPUT_DIR/LunarArena-1.2.0-Setup.exe","$env:LUNAR_OUTPUT_DIR/LunarArena-1.2.0-Windows-x64.zip" -Algorithm SHA256
+./Installer/Build.ps1 -Version 1.3.0 -Portable
+./Tests/Distribution.ps1 -Build $build -Distribution $env:LUNAR_OUTPUT_DIR -Version 1.3.0
+./Installer/Test.ps1 -Version 1.3.0
+./Installer/Test.ps1 -Version 1.3.0 -Prior 1.2.0
+./Installer/Test.ps1 -Version 1.3.0 -PriorSetup $previousSetup -PriorSetupSha256 $publishedHash
+Get-FileHash "$env:LUNAR_OUTPUT_DIR/LunarArena-1.3.0-Setup.exe","$env:LUNAR_OUTPUT_DIR/LunarArena-1.3.0-Windows-x64.zip" -Algorithm SHA256
 ~~~
 
 Compare each artifact to its .sha256 file. Build verifies installation identity against a simulated registry, stamps a copy, scans the files and verifies the staged output before renaming the folder and updating a temporary copy of Installer/Builds.txt. Rehearsals embed the new build ID in Setup without changing the tracked catalog. Only for an approved release, add -RecordRelease to Build.ps1 and retain the updated Installer/Builds.txt. The first public entry must be the approved 1.0.0 build. A failed transfer must preserve prior files. Publish.ps1 tests local folder handling only.
 
 The LAN rule tests simulate adapters and firewall rules in memory. Setup and the standalone uninstaller embed the same policy. Check the optional LAN path on a disposable Windows machine before release, including UAC cancellation, repair, an existing block, both removal modes and preservation of manual rules. Avoid changing the developer machine's firewall for automated checks.
 
-Keep the fast ZIP-based `-Prior` check. The separate `-PriorSetup` check uses the previous Setup with its embedded uninstaller and the actual release candidate. Pass the immediately preceding public version's Setup, 1.1.1 for this release. The candidate must be newer. Use the same verified file for the following checks on disposable Windows.
+Keep the `.tested.txt` stamp and the adjacent `.packaged` folder with the tested build. The local packaging record identifies the transformed executables. Distribution checks compare the complete runtime file lists and hashes in both payloads with the tested build and these inputs. Never ship this record.
+
+Keep the fast ZIP-based `-Prior` check. The separate `-PriorSetup` check uses the previous Setup with its embedded uninstaller and the actual release candidate. Pass the immediately preceding public version's Setup, 1.2.0 for this release. The candidate must be newer. Use the same verified file for the following checks on disposable Windows.
 
 1. Install the original release with a desktop shortcut. Create a test profile, play a match and change the display settings. Close the game.
 2. Update through the installation root. Repeat from a fresh original installation through **Game**. Verify the default path, version and build in the Setup registration, both shortcuts, the matching uninstaller and the previous profile, settings and history. Repair the updated installation.

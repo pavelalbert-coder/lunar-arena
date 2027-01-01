@@ -15,8 +15,40 @@ class Tests
     private static Spec[] specs = {Spec.Default(0), Spec.Default(1), Spec.Default(2)};
     private static Duel New(Field f = null) => new Duel(1, 2, f ?? new Field(), specs, 77);
     private static Duel.Shell Shot(float x, float z, float dx, float dz, float d) => new Duel.Shell{x = x, z = z, dx = dx, dz = dz, total = d, left = d};
+    private static void VerifyPickupTies()
+    {
+        var d = new Duel(new[]{1,1,1,1}, 2, new Field(), specs, 42);
+        // The first seat is in range but farther away. The other three are equally close.
+        d.tanks[0].x = 1.1f;
+        d.tanks[1].x = -1;
+        d.tanks[2].x = 1;
+        d.tanks[3].x = 0;
+        foreach (var t in d.tanks) t.z = 0;
+        d.tanks[3].z = 1;
+        var count = new int[4];
+        for (int i = 0; i < 3000; i++)
+        {
+            d.supply = new Duel.Drop { eta = 0, kind = Duel.Bonus.Engine };
+            d.Tick(1f / 120);
+            count[d.pickup]++;
+        }
+        Check(count[0] == 0 && Array.TrueForAll(new[]{count[1],count[2],count[3]}, n => n > 900 && n < 1100),
+            "three equally close tanks share pickups fairly");
+        d.tanks[0].hp--;
+        d.supply = new Duel.Drop { eta = 0, kind = Duel.Bonus.Repair };
+        d.Tick(1f / 120);
+        Check(d.pickup == 0, "nearer full-health tanks do not compete for repairs");
+    }
+
     private static void VerifyEvents()
     {
+        var settings = new Field();
+        int[] counts = {0, 2, 4, 5};
+        for (int i = 0; i < counts.Length; i++)
+        {
+            settings.ConfigureMines(i);
+            Check(settings.initialMines == counts[i] && settings.mines == (i > 0), "mine setting " + i);
+        }
         int belts = 0;
         for (int n = 0; n < 1000; n++)
         {
@@ -253,7 +285,9 @@ class Tests
         g.mines.Add(new Duel.Mine{x=4});
         g.mines.Add(new Duel.Mine{x=-2.01f});
         g.Tick(.01f);
-        Check(g.mines[0].fuse==.15f && g.mines[1].fuse<0 && g.mines[2].fuse<0, "chain radius inclusive");
+        // The bomb explodes 1 ms into a 10 ms step, leaving 9 ms of chain countdown.
+        Check(Math.Abs(g.mines[0].fuse - (ExplosionRules.ChainDelay - .009f)) < .000001f &&
+            g.mines[1].fuse < 0 && g.mines[2].fuse < 0, "chain radius inclusive");
         g.Tick(.16f);
         g.Tick(.16f);
         Check(g.mines.Count==1 && g.mines[0].x<0 && g.holes.Count==3, "secondary mine chain");
@@ -524,6 +558,7 @@ class Tests
         VerifyPlanetDeck();
         VerifyPoints();
         VerifyEvents();
+        VerifyPickupTies();
         VerifyBombs();
         VerifyTeams();
         VerifyShellContacts();

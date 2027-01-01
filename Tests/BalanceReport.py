@@ -46,7 +46,7 @@ th:first-child{text-align:left}thead{color:#9cb7ce}tr:hover{background:#112a40}
 article{display:grid;grid-template-columns:78px 1fr 78px;align-items:center;margin:10px 0}
 i{background:#13293c}span{display:block;background:#50d9f6;height:11px}strong{text-align:right}
 </style><b>LUNAR ARENA　 /　 @VERSION@</b><h1>15,000 tank duels</h1>
-<p>Two veteran bots with balanced personalities use standard physics on a small map. Each pair of different models switches sides on each of 500 maps.</p>
+<p>Two bots on Sergeant difficulty with the Balanced personality use standard physics on a small map. Each pair of different models switches sides on each of 500 maps.</p>
 <h2>Wins against other models</h2>
 <p>Each tank plays 4,000 duels. Draws and timeouts count toward the total. These results describe bot performance.</p>"""
 html = html.replace("@VERSION@", version)

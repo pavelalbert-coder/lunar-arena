@@ -16,12 +16,13 @@ namespace Lunar.Settings
     [System.Serializable]
     internal sealed class MatchOptions
     {
-        public int local = 2, bots = 0, split = 2, size = 0, density = 1, mud = 2, mines = 2, rate = 1;
+        public int local = 2, bots = 0, split = 2, size = 0, density = 1, mud = 2, mines = GameRules.DefaultMineSetting, rate = 1;
         public int roundCount = GameRules.DefaultRounds;
         public PhysicsLevel Physics = PhysicsLevel.Standard;
 
         public bool mirror = true, gates = true, drops = true, newMap = false, health = true, bars = true;
         public const bool DefaultEnglish = true;
+        public const int DefaultOpponentSkill = (int)Difficulty.Private;
         public bool en = DefaultEnglish;
         // Missing in older saves, so names are visible on upgrade as well.
         public bool hideTankNames;
@@ -112,7 +113,7 @@ namespace Lunar.Settings
             {
                 this.model[i] = GameRules.RandomModel;
                 pattern[i] = 0;
-                this.level[i] = GameRules.RandomSkill;
+                this.level[i] = local == 0 ? GameRules.RandomSkill : DefaultOpponentSkill;
                 this.style[i] = GameRules.RandomStyle;
             }
 

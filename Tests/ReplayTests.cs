@@ -6,7 +6,8 @@ using System.IO;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 
-// First four scenarios are player-only. Hashes include the complete LAN frame format. NPC scenarios track chassis tactics on Unity Mono.
+// The first four scenarios are player-only. The frame includes remaining mine fuses,
+// measured from each detonation. NPC scenarios also track ally ground-speed predictions.
 internal static class ReplayTests
 {
     private const int ThreeModelScenarios = 12;

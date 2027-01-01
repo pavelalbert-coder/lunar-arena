@@ -56,7 +56,7 @@ namespace Lunar.Network
             {
                 opt[i].Model = r.Number(GameRules.RandomModel);
                 opt[i].Skill = r.Number(GameRules.RandomSkill);
-                opt[i].Style = r.Number(GameRules.RandomStyle);
+                opt[i].Style = GameRules.NormalizePersonality(r.Number(GameRules.RandomStyle));
                 opt.Bots.Receive(i-opt.local, r.Label(12));
             }
 

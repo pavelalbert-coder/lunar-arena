@@ -3,17 +3,17 @@ using System;
 
 namespace Lunar.Bots
 {
-    // Test-only partial lets us trigger scheduled mistakes without editing game timers.
+    // Inspect the chosen role and timing without exposing bot internals to the game.
     public sealed partial class BotPilot
     {
-        private static BotPilot Create(Personality type, int difficulty = 2)
+        private static BotPilot Create(Personality type, Difficulty difficulty = Difficulty.Corporal)
         {
             var specs = new[]{Spec.Default(0), Spec.Default(1), Spec.Default(2)};
             specs[1].spread = 0;
             var d = new Duel(new[]{1,1,1}, 2, new Field{drops=false, gates=false, mines=false}, specs, 42);
             d.StartEvents(42);
             var all = new BotPilot[3];
-            return all[0] = new BotPilot(d,0,difficulty,(int)type,42,all);
+            return all[0] = new BotPilot(d, 0, (int)difficulty, (int)type, 42, all);
         }
 
         private static void Check(bool success, string name)
@@ -24,7 +24,7 @@ namespace Lunar.Bots
 
         private static BotPilot Collector(Duel.Bonus kind = Duel.Bonus.Repair)
         {
-            var bot = Create(Personality.Collector, (int)Difficulty.Veteran);
+            var bot = Create(Personality.Collector, Difficulty.Sergeant);
             var d = bot.game;
             d.field.physics = PhysicsLevel.Standard;
             d.field.drops = true;
@@ -48,7 +48,7 @@ namespace Lunar.Bots
             tank.hp = hp;
             tank.x = x;
             tank.z = z;
-            return bot.squad[1] = new BotPilot(bot.game, 1, (int)Difficulty.Veteran,
+            return bot.squad[1] = new BotPilot(bot.game, 1, (int)Difficulty.Sergeant,
                 (int)Personality.Balanced, 42, bot.squad);
         }
 
@@ -98,46 +98,118 @@ namespace Lunar.Bots
             CheckPriority(Duel.Bonus.Loader, 100, 20);
         }
 
+        private static void CheckPickupDecisions()
+        {
+            var bot = Collector(Duel.Bonus.Engine);
+            bot.game.supply.life = .01f;
+            bot.Decide();
+            Check(bot.Action != Task.Collect, "Collector skips a boost that expires before arrival");
+            bot.me.boost = 5;
+            bot.Decide();
+            Check(bot.Action != Task.Collect, "boost cannot rescue a pickup expiring in 10 ms");
+            bot.game.supply.life = 1;
+            bot.Decide();
+            Check(bot.Action == Task.Collect, "a full second of boost makes the pickup reachable");
+            bot.me.boost = .1f;
+            bot.Decide();
+            Check(bot.Action != Task.Collect, "only the remaining boost duration counts");
+            bot.me.boost = 0;
+            bot.game.supply.life = 10;
+            bot.Decide();
+            Check(bot.Action == Task.Collect && bot.think <= .24f, "Collector rechecks a reachable pickup promptly");
+            bot.travel = 1.3f;
+            bot.wait = 0;
+            bot.game.supply.x = bot.me.x + 3;
+            bot.Decide();
+            Check(bot.Action == Task.Collect && !bot.aiming, "Collector commits to a nearby pickup");
+            bot.game.supply.x = bot.me.x + 12;
+            bot.Decide();
+            Check(bot.aiming, "Collector can return fire on a long detour");
+
+            var pilot = Create(Personality.Balanced, Difficulty.Sergeant);
+            pilot.me.hp = 30;
+            pilot.wait = 0;
+            var ally = AddAlly(pilot, 20, pilot.me.x + 4, 4);
+            pilot.game.supply = new Duel.Drop { kind = Duel.Bonus.Repair, eta = 0, x = ally.me.x, z = 5 };
+            ally.Action = Task.Collect;
+            pilot.Decide();
+            Check(pilot.aiming, "a repair claimed by a closer ally does not suppress a clear shot");
+        }
+
+        private static void CheckTargetPriorities()
+        {
+            foreach (var role in new[] { Personality.Balanced, Personality.Hunter, Personality.Predator })
+            {
+                var specs = new[] { Spec.Default(0), Spec.Default(1) };
+                var game = new Duel(new[] { 1, 1, 1, 1 }, 2, new Field(), specs, 42);
+                var bots = new BotPilot[4];
+                var pilot = bots[0] = new BotPilot(game, 0, (int)Difficulty.Sergeant, (int)role, 42, bots);
+                var near = game.tanks[2];
+                var far = game.tanks[3];
+                near.x = pilot.me.x + 8;
+                far.x = pilot.me.x + 18;
+                near.z = far.z = pilot.me.z;
+                far.hp = far.spec.hp / 2;
+                pilot.Select();
+                Check(pilot.enemy == (role == Personality.Hunter ? far : near), "wounded target priority " + role);
+
+                far.hp = far.spec.hp;
+                far.x = near.x + 3;
+                pilot.enemy = null;
+                bots[1] = new BotPilot(game, 1, (int)Difficulty.Sergeant, (int)Personality.Balanced, 42, bots);
+                bots[1].enemy = near;
+                pilot.Select();
+                Check(pilot.enemy == (role == Personality.Predator ? far : near), "isolated target priority " + role);
+            }
+        }
+
+        private static void CheckPersonalityMapping()
+        {
+            // The final menu entry is Random. Only the preceding entries can be drawn.
+            var menu = new[]
+            {
+                Personality.Aggressor, Personality.Sniper, Personality.Tactician, Personality.Hunter,
+                Personality.Predator, Personality.Balanced, Personality.Collector, Personality.Random
+            };
+            int[] savedIds = { 0, 1, 2, 3, 4, 5, 11, 13 };
+            Check(GameRules.PersonalityCount == menu.Length - 1 && GameRules.RandomStyle == 13 &&
+                Enum.GetValues(typeof(Personality)).Length == menu.Length, "seven roles and one random menu entry");
+            for (int index = 0; index < menu.Length; index++)
+            {
+                int id = savedIds[index];
+                Check((int)menu[index] == id && GameRules.NormalizePersonality(id) == id &&
+                    GameRules.PersonalityAt(index) == id && GameRules.PersonalityIndex(id) == index,
+                    "saved personality and menu index for " + menu[index]);
+                if (index < GameRules.PersonalityCount)
+                    Check(Create(menu[index]).role == menu[index], "selected role " + menu[index]);
+            }
+            foreach (int retired in new[] { 6, 7, 8, 9, 10, 12 })
+            {
+                int id = GameRules.NormalizePersonality(retired);
+                Check(id == (int)Personality.Balanced && GameRules.PersonalityIndex(id) == 5,
+                    "retired personality maps to Balanced " + retired);
+            }
+        }
+
         private static void Main()
         {
-            float[] times = {1.5f,.95f,.59f,.39f,.26f,.17f};
-            for (int i=0; i<times.Length; i++)
-                Check(Create(Personality.Balanced,i).interval == times[i], "reaction " + i);
-            const float dt = 1f/120;
-            foreach (var type in new[]{Personality.Traitor, Personality.Reckless})
+            CheckPersonalityMapping();
+            var skills = new[]
             {
-                var b = Create(type);
-                bool betrayal = type == Personality.Traitor;
-                Check(b.traitClock >= (betrayal ? 12 : 15) && b.traitClock <= (betrayal ? 25 : 30), "schedule " + type);
-                b.traitClock = 0;
-                var target = b.game.tanks[betrayal ? 1 : 0];
-                for (int tick=0; tick<600 && target.hp == target.spec.hp; tick++)
-                {
-                    b.Step(dt);
-                    b.game.Tick(dt);
-                }
-                Check(b.me.fired > 0 && target.hp < target.spec.hp, "physical hit " + type);
-            }
-            var sleeper = Create(Personality.Sleeper);
-            sleeper.traitClock = 0;
-            sleeper.Step(dt);
-            Check(sleeper.interruption > 1.98f && sleeper.interruption <= 5 && sleeper.me.v == 0, "sleep");
-            var coward = Create(Personality.Coward);
-            coward.Select();
-            coward.me.hp--;
-            coward.Step(dt);
-            Check(coward.Action == Task.Evade && !coward.me.loading, "panic");
-            CheckCollector();
-            var confused = Create(Personality.Confused);
-            confused.traitClock = 0;
-            confused.Step(dt);
-            Check(confused.interruption > 0 && confused.Target == -1, "confusion");
-            var drunk = Create(Personality.Drunk,5);
-            var normal = Create(Personality.Balanced,5);
-            drunk.Select();
+                Difficulty.Recruit, Difficulty.Private, Difficulty.Corporal,
+                Difficulty.Sergeant, Difficulty.Captain, Difficulty.General
+            };
+            float[] times = { 1.5f, .95f, .59f, .39f, .26f, .17f };
+            Check(GameRules.RandomSkill == skills.Length, "unchanged random difficulty ID");
+            for (int i = 0; i < skills.Length; i++)
+                Check((int)skills[i] == i && Create(Personality.Balanced, skills[i]).interval == times[i],
+                    "saved difficulty and reaction time for " + skills[i]);
+            var normal = Create(Personality.Balanced, Difficulty.General);
             normal.Select();
-            Check(drunk.PlanShot() && normal.PlanShot() &&
-                Math.Abs(drunk.noiseX) > Math.Abs(normal.noiseX)*3, "drunk inaccuracy");
+            Check(normal.PlanShot(), "Balanced plans a clear shot");
+            CheckCollector();
+            CheckPickupDecisions();
+            CheckTargetPriorities();
         }
     }
 }

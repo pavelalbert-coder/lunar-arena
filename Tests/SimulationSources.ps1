@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $required = @(
     'MenuNavigation','Standings','PlayerTotals','LanReplication','EliminationFeed','PlanetDeck',
     'LanFrame','LanRoom','LanSession','LanWire','Spec','Duel','Hazards','Supplies','Field',
-    'BotPilot','BotTraits','BotRoute','BotGunner','GameRules','MatchEngine','ImpactPhysics'
+    'BotPilot','BotRoute','BotGunner','GameRules','MatchEngine','ImpactPhysics'
 )
 $sources = @(Get-ChildItem -LiteralPath $Assets -File -Filter *.cs -Recurse |
     Where-Object { $_.BaseName -in $required })

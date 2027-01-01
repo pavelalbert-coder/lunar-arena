@@ -1,5 +1,9 @@
 # Lunar Arena roadmap
 
+## 1.3.0
+
+This release rebalances tanks and NPCs, revises the hangar, protects unsaved changes and improves LAN readiness. Setup offers Express and Expert modes. See [updates and saves](PLAYING.md#updates-and-saves) for the optional GitHub check.
+
 ## 1.2.0
 
 This update improves NPC teamwork, collisions and LAN controls. It also revises key assignment, team scores, save protection and Windows upgrades. See the [change list](../CHANGELOG.md).

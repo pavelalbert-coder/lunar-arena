@@ -37,7 +37,7 @@ internal static class UninstallTests
                 System.Windows.Forms.CheckBox lan = null;
                 foreach (System.Windows.Forms.Control control in setup.Controls)
                     if (control.Text.StartsWith("Allow LAN")) lan = control as System.Windows.Forms.CheckBox;
-                Check(lan != null && !lan.Checked && lan.Enabled, "LAN requires explicit opt-in");
+                Check(lan != null && !lan.Checked && !lan.Enabled, "Express must disable LAN");
             }
             Registry.Setup.DeleteValue("Path", false);
             CheckPlans(args[0]);

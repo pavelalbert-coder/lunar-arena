@@ -1,5 +1,15 @@
 # Lunar Arena
 
+## 1.3.0
+
+- Choose from six NPC ranks and seven personalities. Tanks have been rebalanced, and NPCs account for boosted teammates and expiring pickups.
+- Explosions resolve in time order. Tanks equally close to a pickup now have equal chances to collect it.
+- Compare tank attributes in the hangar. Settings and profiles show when there is something to save and ask before discarding changes.
+- Keep playing with an existing profile in read-only mode or retry a failed save. Older profiles and match history are preserved.
+- Copy your local IP address with a click. LAN rooms handle profile edits and readiness more consistently. Resuming a paused LAN game no longer recharges a held shot.
+- Check for new releases in Network settings. A new version appears beside the main menu version number. Downloads and installation remain manual.
+- Setup starts in Express mode. Choose Expert for a different folder or optional LAN access.
+
 ## 1.2.0
 
 - NPCs take cover from incoming fire, plan safer routes through portals and check for allies before firing. Healthy Collectors leave repairs for damaged teammates.

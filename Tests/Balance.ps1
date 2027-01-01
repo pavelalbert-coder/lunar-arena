@@ -1,4 +1,7 @@
-param([string]$data='C:/Program Files/Unity/Hub/Editor/6000.7.1f1/Editor/Data')
+param(
+    [string]$data='C:/Program Files/Unity/Hub/Editor/6000.7.1f1/Editor/Data',
+    [switch]$LegacyMines
+)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/../Installer/Candidate.ps1"
 $version = Get-LunarProjectVersion
@@ -13,7 +16,11 @@ $exe=Join-Path $dir "Balance.exe"
 & $mono $csc /nologo /optimize+ "/out:$exe" "$PSScriptRoot/Balance.cs" @sources
 if($LASTEXITCODE){throw 'Balance compilation failed'}
 New-Item -ItemType Directory -Force "$root/outputs"|Out-Null
-& $mono $exe "$root/outputs/Balance-$version.csv"
+if ($LegacyMines) {
+    & $mono $exe "$root/outputs/Balance-$version-LegacyMines.csv" --legacy-mines
+} else {
+    & $mono $exe "$root/outputs/Balance-$version.csv"
+}
 if($LASTEXITCODE){throw 'Balance run failed'}
 Remove-Item -LiteralPath $exe
 Remove-Item -LiteralPath $dir

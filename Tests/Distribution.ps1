@@ -8,35 +8,34 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../Installer/Candidate.ps1"
+. "$PSScriptRoot/../Installer/Inventory.ps1"
 . "$PSScriptRoot/../Installer/Terms.ps1"
 . "$PSScriptRoot/../Installer/Privacy.ps1"
 . "$PSScriptRoot/../Installer/ReleaseTools.ps1"
 . "$PSScriptRoot/Workspace.ps1"
 $Version = Get-LunarProjectVersion $Version
+$Build = (Get-Item -LiteralPath $Build).FullName.TrimEnd('\','/')
 $stamp = Assert-LunarCandidate $Build $Version
 $guid = $stamp.Split(' ')[1]
-$installed = @{}
-$standalone = @{}
-$uninstallerBytes = $null
+$installed = $standalone = $uninstallerBytes = $null
 foreach ($suffix in 'Setup.exe','Windows-x64.zip') {
     $name = "LunarArena-$Version-$suffix"
     $file = Join-Path $Distribution $name
-    if ($suffix -eq "Windows-x64.zip") { $portable = $file; $entries = $standalone }
-    else { $setup = $file; $entries = $installed }
     $sum = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
     $sidecar = (Get-Content -LiteralPath "$file.sha256" -Raw).TrimEnd()
     if ($sidecar -cne "$sum  $name") { throw "Checksum mismatch for $name" }
-    if ($suffix -eq 'Setup.exe') { Assert-LunarPrivacy $file $entries ([ref]$uninstallerBytes) }
-    else { Assert-LunarPrivacy $file $entries }
+    if ($suffix -eq 'Setup.exe') {
+        $setup = $file
+        $setupHash = $sum
+        Assert-LunarPrivacy $file ([ref]$installed) ([ref]$uninstallerBytes)
+    } else {
+        $portable = $file
+        $portableHash = $sum
+        Assert-LunarPrivacy $file ([ref]$standalone)
+    }
     Write-Output "SHA256 OK $name $sum"
 }
-if ($installed.Count -ne 3 -or !$installed['Uninstall.exe'] -or $standalone.Count -ne 4) { throw 'Unexpected executable inventory' }
-foreach ($name in 'LunarArena.exe','UnityCrashHandler64.exe') {
-    if (!$installed[$name] -or $installed[$name] -cne $standalone[$name]) { throw "Payload mismatch: $name" }
-}
-if (!$standalone['Launch-LAN.exe'] -or $standalone['Launch-LAN.exe'] -cne $standalone['Launch-Two-Windows.exe']) {
-    throw 'Portable launcher copies differ'
-}
+Assert-LunarMetadata $setup $Version 'Lunar Arena Setup'
 $signature = Get-AuthenticodeSignature -LiteralPath $setup
 if (!$CertificateThumbprint -and $signature.Status -ne 'NotSigned') {
     $CertificateThumbprint = $signature.SignerCertificate.Thumbprint
@@ -44,6 +43,9 @@ if (!$CertificateThumbprint -and $signature.Status -ne 'NotSigned') {
 }
 if ($CertificateThumbprint) { Assert-LunarSignature $setup $CertificateThumbprint }
 else { Write-Warning 'Unsigned Setup and project executables expected. No verified publisher.' }
+$record = Get-LunarPackageRecord $Build $stamp $setupHash $portableHash $CertificateThumbprint
+Assert-LunarDistributionFiles $Build $record $installed $standalone
+Write-Output "FILE HASHES OK Setup=$($installed.Count) Portable=$($standalone.Count)"
 $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $portable).Path)
 try {
     Assert-LunarTerms $archive
@@ -71,6 +73,8 @@ try {
             } else {
                 [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry($name), $path)
                 $expected = $standalone[$name]
+                if ($name -eq 'LunarArena.exe') { Assert-LunarMetadata $path $Version 'Lunar Arena' }
+                if ($name -eq 'Launch-LAN.exe') { Assert-LunarMetadata $path $Version 'Lunar Arena LAN Launcher' }
             }
             if ((Get-FileHash -LiteralPath $path).Hash -cne $expected) { throw "Changed executable: $name" }
             if ($name -eq 'UnityCrashHandler64.exe') { Assert-LunarUnityHandler $path }
@@ -83,5 +87,6 @@ try {
     $reader = [IO.StreamReader]::new($archive.GetEntry('LunarArena_Data/boot.config').Open())
     try { $config = $reader.ReadToEnd() } finally { $reader.Dispose() }
     if ($config -cnotmatch "(?m)^build-guid=$guid\r?$") { throw 'Portable build GUID mismatch' }
+    if ((Assert-LunarCandidate $Build $Version) -cne $stamp) { throw 'Candidate changed during distribution checks' }
     Write-Output "LOCAL DISTRIBUTION OK $Version $guid"
 } finally { $archive.Dispose() }

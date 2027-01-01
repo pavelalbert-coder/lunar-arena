@@ -45,7 +45,7 @@ internal static class ChaosTests
             var bots = new BotPilot[count];
             for (int i = 0; i < count; i++)
                 bots[i] = new BotPilot(duel, i, (round + i) % GameRules.RandomSkill,
-                    (round * count + i) % GameRules.RandomStyle, seed, bots);
+                    GameRules.PersonalityAt((round * count + i) % GameRules.PersonalityCount), seed, bots);
             Action<int, float> control = (id, step) => bots[id].Step(step);
             for (int tick = 0; tick < 180 * 90 && duel.winner < 0; tick++)
             {

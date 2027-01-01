@@ -162,7 +162,7 @@ namespace Lunar.Simulation
             }
 
             float closest = Drop.PickupRadius * Drop.PickupRadius;
-            int id = -1;
+            int id = -1, tied = 0;
             for (int i = 0; i < tanks.Length; i++)
             {
                 var t = tanks[i];
@@ -171,10 +171,17 @@ namespace Lunar.Simulation
                 if (d.kind == Bonus.Repair && t.hp >= t.spec.hp)
                     continue;
                 float r = Dist(d.x, d.z, t);
-                if (r < closest || (r == closest && id >= 0 && supplyRng.Next(2) == 0))
+                if (r < closest)
                 {
                     id = i;
                     closest = r;
+                    tied = 1;
+                }
+                else if (r == closest && tied > 0)
+                {
+                    // Each of the equally close eligible tanks gets the same chance.
+                    tied++;
+                    if (supplyRng.Next(tied) == 0) id = i;
                 }
             }
 

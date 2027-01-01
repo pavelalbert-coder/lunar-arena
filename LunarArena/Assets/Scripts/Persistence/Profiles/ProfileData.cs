@@ -134,13 +134,32 @@ namespace Lunar.Profiles
             if (index >= 0) users[index].stats.Add(ProfileResult.From(game, player, online));
         }
 
+        private string UniqueName(string original)
+        {
+            // Reserve every existing name, including valid profiles later in the file.
+            for (int n = 2; ; n++)
+            {
+                string suffix = " " + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                int length = System.Math.Min(original.Length, 12 - suffix.Length);
+                if (length > 0 && char.IsHighSurrogate(original[length - 1])) length--;
+                string candidate = original.Substring(0, length) + suffix;
+                if (Find(candidate) < 0) return candidate;
+            }
+        }
+
         public bool Repair()
         {
             bool changed = users == null;
             if (users == null) users = new List<Profile>();
             changed |= users.RemoveAll(p => p == null || string.IsNullOrWhiteSpace(p.name)) > 0;
-            foreach (var p in users)
+            for (int i = 0; i < users.Count; i++)
             {
+                var p = users[i];
+                if (Find(p.name) != i)
+                {
+                    p.name = UniqueName(p.name);
+                    changed = true;
+                }
                 if (p.stats == null) p.stats = new ProfileStats();
                 p.stats.Normalize();
                 if (p.model < 0 || p.model >= GameRules.ModelCount) { p.model = 0; changed = true; }

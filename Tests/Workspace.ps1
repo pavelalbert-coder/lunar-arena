@@ -1,3 +1,9 @@
+function Assert-LunarPlayerLog([string[]]$Lines, [string]$Role) {
+    # A success marker does not cancel an exception logged later, including during shutdown.
+    $issues = @($Lines -match 'Exception:|CHECK FAILED|\b(?:error|warning|assertion failed|fatal)\b')
+    if ($issues.Count) { throw "$Role reported diagnostics ($($issues.Count)): $($issues[0])" }
+}
+
 # Keep the executable path independent of timestamps and output languages.
 # New-LunarScratch refuses a concurrent run or a directory left over from a crash.
 function New-LunarTestPlayer([ValidateSet('Capture','Performance')][string]$Suite, [string]$Source) {

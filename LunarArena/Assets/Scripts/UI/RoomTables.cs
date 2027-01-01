@@ -6,39 +6,45 @@ using UnityEngine;
 
 public partial class LunarArena
 {
-    private static readonly int[] LanColumns = {76,252,336,465,629,916};
-    private static readonly int[] LocalColumns = {78,252,336,466,756,906};
-    private static readonly int[] SimColumns = {78,284,388,570,906};
-    private static readonly int[] BrowseColumns = {76,324,546,626,706,862,1042};
-    private static readonly int[] HistoryColumns = {414,633,771,946,1080,1218,1336,1516};
+    private static readonly int[] LanColumns = {76,252,336,466,629,916};
+    private static readonly int[] LocalColumns = {76,252,336,466,756,916};
+    private static readonly int[] SimColumns = {76,252,336,466,671,916};
+    private static readonly int[] NpcColumns = {76,252,336,701,1091,1524};
+    private static readonly int[] BrowseColumns = {76,324,546,626,706,862,1046};
+    private static readonly int[] HistoryColumns = {412,633,771,946,1080,1218,1336,1524};
     private static readonly string[] LanCs = {"HRÁČ","TÝM","TANK","STAV","PODROBNOSTI"};
     private static readonly string[] LanEn = {"PLAYER","TEAM","TANK","STATUS","DETAILS"};
     private static readonly string[] LocalCs = {"HRÁČ","TÝM","TANK","PODROBNOSTI","AKCE"};
     private static readonly string[] LocalEn = {"PLAYER","TEAM","TANK","DETAILS","ACTION"};
-    private static readonly string[] SimCs = {"NPC","TÝM","TANK","PODROBNOSTI"};
-    private static readonly string[] SimEn = {"NPC","TEAM","TANK","DETAILS"};
+    private static readonly string[] SimCs = {"NPC","TÝM","TANK",null,null};
+    private static readonly string[] SimEn = {"NPC","TEAM","TANK",null,null};
     private static readonly string[] BrowseCs = {"MÍSTNOST","ADRESA","REŽIM","HRÁČI","STAV","AKCE"};
     private static readonly string[] BrowseEn = {"ROOM","ADDRESS","MODE","PLAYERS","STATUS","ACTION"};
     private static readonly string[] HistoryCs = {"DATUM A ČAS","PLANETA","REŽIM","TANK","VÝSLEDEK","KOLA","SKÓRE"};
     private static readonly string[] HistoryEn = {"DATE AND TIME","PLANET","MODE","TANK","RESULT","ROUNDS","SCORE"};
 
-    private static void TableHeader(int[] x, int y, string[] titles)
+    private void RoomPanels()
     {
-        float pixel = 1f / GUI.matrix.m00;
-        Frame(x[0], y, x[x.Length-1]-x[0], 38, Color.black, pixel);
-        for (int i=0; i<titles.Length; i++)
-        {
-            if (i>0) RectFill(x[i], y, pixel, 38, Color.black);
-            FitText(x[i]+4, y, x[i+1]-x[i]-8, 38, titles[i], 19, cyan, false);
-        }
+        Panel(56,200,880,596);
+        Panel(952,200,592,596);
     }
 
-    private static void TableCell(int[] x, int i, float y, string value, int size, Color ink)
-        => FitText(x[i]+4, y, x[i+1]-x[i]-8, 44, value, size, ink, false);
+    private void RosterHeading(string title, int capacity)
+    {
+        FitLeft(76,210,660,title,22,paper,48);
+        Text(752,210,164,48,matchOptions.Count+" / "+capacity,21,cyan,true,TextAnchor.MiddleRight);
+    }
+
+    private void MapHeading(float x, float width)
+    {
+        FitLeft(x,210,width-150,matchOptions.PlanetName,22,paper,48);
+        Text(x+width-150,210,150,48,matchOptions.H*2+" × "+matchOptions.H,19,cyan,true,TextAnchor.MiddleRight);
+    }
 
     private Texture2D aimIcon, brainIcon;
     private string npcTip;
-    private bool tipPersonality, tipRandom;
+    private bool tipPersonality;
+    private int tipChoice;
     private Vector2 tipOrigin;
 
     // Rasterize once at 4x. Mipmaps keep the thin strokes readable at small UI scales.
@@ -104,37 +110,62 @@ public partial class LunarArena
     {
         float width=right-left;
         int skill=matchOptions[i].Skill, style=matchOptions[i].Style;
-        NpcLabel(new Rect(left,y,width*.44f,44), false, Levels[skill], skill==GameRules.RandomSkill, right+16);
-        NpcLabel(new Rect(left+width*.44f,y,width*.56f,44), true, Roles[style], style==GameRules.RandomStyle, right+16);
+        NpcLabel(new Rect(left,y,width*.44f,44), false, Levels[skill], right+16, skill);
+        NpcLabel(new Rect(left+width*.44f,y,width*.56f,44), true, GameText.PersonalityName(style, matchOptions.en), right+16, style);
     }
 
-    private void NpcHeading(float x, float y, bool personality)
+    private void NpcHeaders(int[] columns, int y)
     {
-        string title = personality ? GameText.Personality.Get(matchOptions.en) : GameText.Difficulty.Get(matchOptions.en);
-        NpcLabel(new Rect(x,y,190,44),personality,title,false,Mathf.Min(x,1110),true);
+        TableHeader(columns,y,matchOptions.en ? SimEn : SimCs);
+        for (int i=3; i<=4; i++)
+        {
+            bool personality = i == 4;
+            string title = personality ? GameText.Personality.Get(matchOptions.en) : GameText.Difficulty.Get(matchOptions.en);
+            float x = (columns[i]+columns[i+1]-170)*.5f;
+            NpcLabel(new Rect(x,y,170,40),personality,title,Mathf.Min(x,1110));
+        }
     }
 
-    private void NpcLabel(Rect box, bool personality, string value, bool random, float tipX, bool heading=false)
+    private void NpcLabel(Rect box, bool personality, string value, float tipX, int choice = -1, bool showIcon = true)
     {
         if (Event.current.type != EventType.Repaint) return;
-        if (!aimIcon) aimIcon = MakeNpcIcon(false);
-        if (!brainIcon) brainIcon = MakeNpcIcon(true);
+        bool heading = choice < 0;
         Color ink = personality ? gold : cyan;
-        GUI.color = ink;
-        GUI.DrawTexture(new Rect(box.x+8,box.y+10,24,24),personality ? brainIcon : aimIcon);
-        GUI.color = Color.white;
-        Text(box.x+38,box.y,box.width-39,44,value,heading ? 17 : 16,heading ? cyan : paper,false,TextAnchor.MiddleLeft);
+        if (showIcon)
+        {
+            if (!aimIcon) aimIcon = MakeNpcIcon(false);
+            if (!brainIcon) brainIcon = MakeNpcIcon(true);
+            GUI.color = ink;
+            GUI.DrawTexture(new Rect(box.x+8,box.center.y-12,24,24),personality ? brainIcon : aimIcon);
+            GUI.color = Color.white;
+        }
+        float pad = showIcon ? 38 : 4;
+        FitText(box.x+pad,box.y,box.width-pad-4,box.height,value,heading ? 17 : showIcon ? 16 : 18,
+            heading ? cyan : paper,heading,showIcon ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
         if (!box.Contains(Event.current.mousePosition)) return;
-        Frame(box.x+1,box.y,box.width-2,44,ink,1f/GUI.matrix.m00);
+        Frame(box.x+1,box.y,box.width-2,box.height,ink,1f/GUI.matrix.m00);
         tipOrigin = new Vector2(tipX,heading ? box.yMax+8 : box.center.y-46);
         tipPersonality=personality;
-        tipRandom=random;
+        tipChoice=choice;
         npcTip=heading ? "" : value;
     }
+
+    private string PersonalityHint(Personality personality) => personality switch
+    {
+        Personality.Aggressor => LocalText("Snaží se bojovat zblízka.", "Tries to fight at close range."),
+        Personality.Sniper => LocalText("Drží si odstup a hledá volný výhled.", "Keeps its distance and seeks a clear shot."),
+        Personality.Tactician => LocalText("Při nabíjení vyhledává kryt.", "Seeks cover while reloading."),
+        Personality.Hunter => LocalText("Přednostně cílí na zraněné protivníky.", "Favors wounded enemies."),
+        Personality.Predator => LocalText("Snaží se vpadnout soupeři do zad.", "Tries to attack from behind."),
+        Personality.Balanced => LocalText("Dává přednost boji na střední vzdálenost.", "Favors mid-range combat."),
+        Personality.Collector => LocalText("Přednostně sbírá užitečné bonusy.", "Prioritizes useful pickups."),
+        _ => LocalText("Určuje, jakou taktiku NPC používá.", "Determines the NPC’s tactics.")
+    };
 
     private void DrawNpcTip()
     {
         if (npcTip==null) return;
+        bool tipRandom = tipChoice == (tipPersonality ? GameRules.RandomStyle : GameRules.RandomSkill);
         float x=tipOrigin.x, y=tipOrigin.y, h=tipRandom ? 116 : 88;
         Color ink=tipPersonality ? gold : cyan;
         string title=tipPersonality ? LocalText("Osobnost","Personality") : LocalText("Obtížnost","Difficulty");
@@ -145,17 +176,19 @@ public partial class LunarArena
         RectFill(x,y,4,h,ink);
         Left(x+19,y+6,390,title,20,ink,36);
         Text(x+19,y+42,390,32,tipPersonality
-            ? LocalText("Určuje, jakou taktiku NPC používá.","Determines the NPC’s tactics.")
+            ? PersonalityHint((Personality)tipChoice)
             : LocalText("Určuje přesnost střelby a rychlost reakcí NPC.","Determines the NPC’s aim and reaction time."),
             17,paper,false,TextAnchor.MiddleLeft);
         if (tipRandom)
-            Text(x+19,y+73,390,30,LocalText("Losuje se na začátku zápasu.","Chosen at random when the match starts."),
+            Text(x+19,y+73,390,30,tipPersonality
+                ? GameText.RandomPersonalityHint.Get(matchOptions.en)
+                : GameText.RandomDifficultyHint.Get(matchOptions.en),
                 17,dim,false,TextAnchor.MiddleLeft);
     }
 
     private bool ProfileButton(float y, int slot, bool lan)
     {
-        if (!widgets.Button(lan ? 780 : 762, y+(lan ? 6 : 4), lan ? 124 : 138, 42,
+        if (!widgets.Button(lan ? 780 : 764, y+4, lan ? 128 : 144, 44,
                 LocalText("PROFIL","PROFILE"),false,17)) return false;
         EditSeat(slot);
         return true;

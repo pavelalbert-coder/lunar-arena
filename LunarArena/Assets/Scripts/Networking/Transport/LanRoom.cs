@@ -106,9 +106,12 @@ namespace Lunar.Transport
             return prefix + n;
         }
 
-        // Ownership is supplied by the session, never by the profile payload.
-        public bool UpdateProfiles(int owner, Seat[] updates)
+        // Compare the visible roster after resolving aliases. An accepted edit need not change it.
+        public bool UpdateProfiles(int owner, Seat[] updates) => UpdateProfiles(owner, updates, out _);
+
+        internal bool UpdateProfiles(int owner, Seat[] updates, out bool changed)
         {
+            changed = false;
             if (updates.Length != Slots(owner) || updates.Length < 1 || updates.Length > 2) return false;
             var used = OtherNames(owner);
             for (int i = 0; i < updates.Length; i++)
@@ -117,7 +120,11 @@ namespace Lunar.Transport
             {
                 var seat = people[Index(owner, i)];
                 var profile = updates[i];
-                seat.name = RoomName(used, profile.name);
+                string alias = RoomName(used, profile.name);
+                if (seat.name == alias && seat.model == profile.model && seat.color == profile.color &&
+                    seat.icon == profile.icon && seat.pattern == profile.pattern) continue;
+                changed = true;
+                seat.name = alias;
                 seat.model = profile.model;
                 seat.color = profile.color;
                 seat.icon = profile.icon;
@@ -174,6 +181,14 @@ namespace Lunar.Transport
         }
 
         public static int Input(int move, int turn, bool fire) => (move + 1) | ((turn + 1) << 2) | (fire ? 16 : 0);
+
+        internal const int FireButtons = 16 | (16 << 5);
+
+        internal static int WaitForRelease(int keys, ref int blocked)
+        {
+            blocked &= keys;
+            return keys & ~blocked;
+        }
 
         public static void Drive(Duel game, int index, int bits, int slot, float dt)
         {

@@ -28,6 +28,8 @@ public partial class LunarArena
     private float Now => Time.realtimeSinceStartup;
     private readonly MotionBuffer motion = new MotionBuffer();
     private bool oldRun, remotePause;
+    private string hostRoom, hostPort;
+    private bool listRoom;
     private string failure = "", hostIP = "";
     private string hostInterface;
     private bool hostHasMultipleAddresses;
@@ -57,12 +59,19 @@ public partial class LunarArena
     private void Fail(string code)
     {
         bool guest = net != null && !net.Host && code != "listen";
-        failedEndpoint = guest ? address.Trim() + ":" + net.port : null;
+        failedEndpoint = guest ? JoinAddress + ":" + net.port : null;
         failedLocal = guest ? net.LocalAddress?.ToString() : null;
         failedAfterConnect = guest && net.TcpConnected;
         StopLan();
         mode = State.Hangar;
         failure = code;
+        // Keep the draft and any save prompt alive until the player leaves the editor.
+        if (page == Page.Profiles && profileFromRoom)
+        {
+            profileFromRoom = false;
+            lostWhileEditing = true;
+            return;
+        }
         Open(Page.Lost);
     }
 
@@ -79,21 +88,22 @@ public partial class LunarArena
 
     private void StartLan(bool hosting)
     {
+        if (!hosting) seats = Min(seats, JoinSeatLimit);
         if (!CanStart(seats)) return;
-        if (!int.TryParse(hosting ? preferences.port : joinPort, out int port) || port < 1 || port > 65535)
+        if (!Lunar.Settings.Preferences.TryPort(hosting ? hostPort : joinPort, out int port))
         {
             Toast(GameText.UsePort1To65535.Get(matchOptions.en));
             return;
         }
 
-        if (hosting && (preferences.room.Trim() == "" || capacity < seats + networkMode))
+        if (hosting && (hostRoom.Trim() == "" || capacity < seats + networkMode))
         {
             Toast(GameText.CheckNameAndRoomCapacity.Get(matchOptions.en));
             return;
         }
 
         IPAddress ip = IPAddress.Any;
-        if (!hosting && (!IPAddress.TryParse(address.Trim(), out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork))
+        if (!hosting && (!IPAddress.TryParse(JoinAddress, out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork))
         {
             Toast(GameText.InvalidIpv4Address.Get(matchOptions.en));
             return;
@@ -130,7 +140,7 @@ public partial class LunarArena
         for (int i = 0; i < GameRules.MaxTanks; i++)
         {
             matchOptions[i].Model = GameRules.RandomModel;
-            matchOptions[i].Skill = GameRules.RandomSkill;
+            matchOptions[i].Skill = MatchOptions.DefaultOpponentSkill;
             matchOptions[i].Style = GameRules.RandomStyle;
         }
 
@@ -141,7 +151,10 @@ public partial class LunarArena
         {
             if (hosting)
             {
-                net.Listen(bindAddress, port, new LanRoom{name = preferences.room.Trim(), cap = capacity, coop = networkMode == 1, late = late}, preferences.visible, Now);
+                net.Listen(bindAddress, port, new LanRoom{name = hostRoom.Trim(), cap = capacity, coop = networkMode == 1, late = late}, listRoom, Now);
+                preferences.room = hostRoom.Trim();
+                preferences.port = hostPort;
+                preferences.visible = listRoom;
                 Lobby();
             }
             else
@@ -260,6 +273,7 @@ public partial class LunarArena
         {
             motion.Reset();
             remotePause = r.ReadBoolean();
+            if (!remotePause) replication.Resume();
             mode = remotePause ? State.Paused : State.Fight;
             Open(remotePause ? Page.Pause : Page.Battle);
             return;
@@ -350,7 +364,7 @@ public partial class LunarArena
 
         if (!Online || net.loading || !net.playing)
             return false;
-        if (windowExit && (Server || mode == State.End)) return true;
+        if (HasPrompt && (Server || mode == State.End)) return true;
         if (mode == State.End)
         {
             Animate(Time.deltaTime);
@@ -371,7 +385,7 @@ public partial class LunarArena
             return true;
         }
 
-        if (!windowExit && (Down(KeyCode.Escape) || Down(KeyCode.P)))
+        if (!HasPrompt && (Down(KeyCode.Escape) || Down(KeyCode.P)))
         {
             if (Server)
                 NetPause(mode == State.Fight);
@@ -386,7 +400,7 @@ public partial class LunarArena
 
         if (Server)
             return mode != State.Fight;
-        int keys = !windowExit && mode == State.Fight ? ReadKeys(0) | ((seats == 2 ? ReadKeys(1) : 5) << 5) : LanRoom.Idle;
+        int keys = !HasPrompt && mode == State.Fight ? ReadKeys(0) | ((seats == 2 ? ReadKeys(1) : 5) << 5) : LanRoom.Idle;
         var packet = replication.Drive(Now, keys);
         if (packet != null) net.SendNow(packet);
 

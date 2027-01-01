@@ -63,7 +63,7 @@ public partial class LunarArena
             {
                 hud.Draw(ui);
             }
-            if (mode != State.Fight || windowExit)
+            if (mode != State.Fight || HasPrompt)
                 MenuGUI();
         }
         finally

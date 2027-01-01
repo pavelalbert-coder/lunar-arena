@@ -56,7 +56,8 @@ try {
                 }
                 if ($watch.Elapsed.TotalSeconds -gt (50 + 15 * $rounds)) { $p.Kill(); $p.WaitForExit(); throw "Timeout $run" }
             }
-            $lines = Get-Content $log
+            $lines = Get-Content -LiteralPath $log
+            Assert-LunarPlayerLog $lines "Performance $run"
             if ($p.ExitCode -or $lines -cnotcontains 'SILENT TEST ACTIVE' -or
                 !($lines -match '^PERFORMANCE CHECK OK tanks=8') -or !($lines -match '^DRIVE frames=')) { throw $run }
             $metrics = @($lines -match '^BATTLE METRICS ')

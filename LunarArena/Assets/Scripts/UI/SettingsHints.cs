@@ -71,8 +71,8 @@ public partial class LunarArena
         (Page.Network, 3) => LocalText("Viditelná místnost se nabízí při vyhledávání. Ke skryté se připojíš zadáním IP adresy.", "Visible rooms appear in the LAN browser. Enter the IP address to join a hidden room."),
         (Page.Language, 0) => LocalText("Podívej se, jak budou položky hlavní nabídky vypadat ve vybraném jazyce.", "See how the main menu looks in the selected language."),
         (Page.Defaults, 0) => LocalText(
-            "Profily, vzhled tanků, historie zápasů a statistiky zůstanou beze změny. Tlačítko obnoví nastavení okamžitě a otevře kartu Grafika.",
-            "Profiles, tank appearance, match history and statistics stay unchanged. The button restores settings immediately and opens the Graphics tab."),
+            "Profily, vzhled tanků, historie zápasů a statistiky zůstanou beze změny. Po uložení se při spuštění opět zkontroluje nová verze na GitHubu.",
+            "Profiles, tank appearance, match history and statistics stay unchanged. Saving the reset turns GitHub update checks back on at startup."),
         _ => ""
     };
 }

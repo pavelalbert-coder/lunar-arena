@@ -9,7 +9,7 @@ public partial class LunarArena
 {
     private Store data;
 
-    private bool CanStart(int humans) => data.CanPlay(matchOptions.names, humans);
+    private bool CanStart(int humans) => data.users.Count > 0 && data.CanPlay(matchOptions.names, humans);
 
     private Profile ActiveProfile(int index)
     {
@@ -17,13 +17,15 @@ public partial class LunarArena
         return data.users.Find(p => p.name == name);
     }
 
-    private void ApplyProfiles()
+    private void ApplyProfiles() => ApplyProfiles(localCopy ?? matchOptions, data);
+
+    private static void ApplyProfiles(MatchOptions options, Store store)
     {
-        var options = localCopy ?? matchOptions;
         for (int i = 0; i < options.local; i++)
         {
-            Profile profile = ActiveProfile(i);
-            if (profile == null) continue;
+            int id = store.Find(options.names[i]);
+            if (id < 0) continue;
+            var profile = store.users[id];
             options[i].Model = profile.model;
             options[i].Color = profile.color;
             options[i].Pattern = profile.pattern;
@@ -127,8 +129,8 @@ public partial class LunarArena
 
         var view = screens.Result;
         Title(page == Page.Roster ? GameText.Roster.Get(matchOptions.en) : page == Page.Report ? GameText.SimulationReport.Get(matchOptions.en) : GameText.Results2.Get(matchOptions.en));
-        Panel(56, 143, 1488, 636);
-        Left(86, 166, 1350, view.Header, 27, gold);
+        Panel(56, 130, 1488, 666);
+        FitLeft(76, 158, 428, view.Header, 22, paper);
         if (page == Page.Roster)
         {
             ObserverTable(view.Observers);
@@ -137,9 +139,9 @@ public partial class LunarArena
 
         if (page == Page.Report)
         {
-            if (widgets.Button(1118, 164, 376, 46, orders ? GameText.Results.Get(matchOptions.en) : GameText.NpcTactics.Get(matchOptions.en)))
+            if (widgets.Button(1148, 158, 376, 44, orders ? GameText.Results.Get(matchOptions.en) : GameText.NpcTactics.Get(matchOptions.en)))
                 orders = !orders;
-            Left(756, 166, 320, view.Series, 19, dim);
+            FitLeft(756, 158, 376, view.Series, 19, dim);
         }
 
         if (page == Page.Report && orders)
@@ -149,17 +151,12 @@ public partial class LunarArena
 
         if (Online)
         {
-            if (Server)
-            {
-                if (widgets.Button(1060, 828, 484, 52, GameText.Lobby3.Get(matchOptions.en), true))
-                    net.Return();
-            }
-            else
+            if (!Server)
             {
                 if (Time.unscaledTime >= statusUntil)
-                    Left(280, 830, 900, matchOptions.en ? "Waiting for the host to return everyone to the lobby" :
+                    FitLeft(280, 830, 870, matchOptions.en ? "Waiting for the host to return everyone to the lobby" :
                          "Čeká se, až hostitel vrátí všechny do místnosti", 20, cyan);
-                if (widgets.Button(1200, 828, 344, 52, GameText.Disconnect.Get(matchOptions.en)))
+                if (widgets.Button(1168, 828, 376, 48, GameText.Disconnect.Get(matchOptions.en)))
                 {
                     ExitRoom();
                     GUIUtility.ExitGUI();
@@ -170,17 +167,15 @@ public partial class LunarArena
 
         if (mode == State.End)
         {
-            if (widgets.Button(345, 828, 300, 52, GameText.MainMenu.Get(matchOptions.en)))
+            if (widgets.Button(576, 828, 280, 48, GameText.MainMenu.Get(matchOptions.en)))
                 MainMenu();
-            if (widgets.Button(655, 828, 300, 52, GameText.Lobby4.Get(matchOptions.en)))
-                Lobby();
-            if (widgets.Button(965, 828, 280, 52, GameText.NewMap.Get(matchOptions.en)))
+            if (widgets.Button(872, 828, 280, 48, GameText.NewMap.Get(matchOptions.en)))
             {
                 Roll();
                 Play();
             }
 
-            if (widgets.Button(1255, 828, 289, 52, GameText.Rematch.Get(matchOptions.en), true))
+            if (widgets.Button(1168, 828, 376, 48, GameText.Rematch.Get(matchOptions.en), true))
             {
                 DrawPlanet();
                 Play();

@@ -21,6 +21,7 @@ if ($CertificateThumbprint) {
     }
 }
 . "$PSScriptRoot/Candidate.ps1"
+. "$PSScriptRoot/Inventory.ps1"
 $Version = Get-LunarProjectVersion $Version
 $root = Split-Path $PSScriptRoot -Parent
 $src = if ($env:LUNAR_PLAYER_DIR) { (Resolve-Path -LiteralPath $env:LUNAR_PLAYER_DIR).Path.TrimEnd('\','/') } else { Join-Path $root "work/PublicWindows/LunarArena-$Version" }
@@ -48,8 +49,7 @@ foreach ($item in 'LunarArena.exe','UnityPlayer.dll','LunarArena_Data/Managed/As
 }
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$id = (Select-String '^build-guid=([a-fA-F0-9]{32})$' "$src/LunarArena_Data/boot.config").Matches.Groups[1].Value
-if (!$id) { throw 'Unity build GUID not found' }
+$id = $candidate.Split(' ')[1]
 $catalogSource = Join-Path $PSScriptRoot 'Builds.txt'
 if (!$RecordRelease) {
     $scratchCatalog = Join-Path $work 'RehearsalBuilds.txt'
@@ -72,7 +72,7 @@ if (!$existing) { [IO.File]::AppendAllText($catalog, "$id $Version`n", [Text.Enc
 $player = New-LunarPlayerCopy (Join-Path $src 'LunarArena.exe') $work $Version
 if (!$CertificateThumbprint) { Write-Warning 'Unsigned release. No trusted publisher signature.' }
 Invoke-LunarSigning $player $CertificateThumbprint $TimestampUrl
-$null = Invoke-LunarScan $player
+$playerHash = Invoke-LunarScan $player
 $payload = Join-Path $work 'game.zip'
 $archive = [System.IO.Compression.ZipArchive]::new([IO.File]::Create($payload),[IO.Compression.ZipArchiveMode]::Create)
 $terms = Join-Path $work 'LICENSES.txt'
@@ -83,16 +83,9 @@ try {
     [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$terms,'LICENSES.txt') | Out-Null
     $bytes += (Get-Item $terms).Length
     $count++
-    foreach ($file in Get-ChildItem -LiteralPath $src -Recurse -File) {
-        $name = $file.FullName.Substring($src.Length + 1).Replace('\','/')
-        # Keep the Unity runtime intact. Never ship debugging, development or convenience files.
-        if ($name -notmatch '^(D3D12|LunarArena_Data|MonoBleedingEdge)/|^(LunarArena|UnityCrashHandler64)\.exe$|^(UnityPlayer|concrt140|dstorage(core)?|msvcp140(_[a-z0-9_]+)?|vcruntime140(_[a-z0-9_]+)?)\.dll$') { continue }
-        if ($name -match '\.(pdb|log|bak|tmp|cmd|ps1)$|(^|/)__MACOSX/|(^|/)(Thumbs.db|desktop.ini)$') { continue }
-        if ($name -match '\.(exe|bat|vbs|js|com|scr|msi)$' -and $name -notin 'LunarArena.exe','UnityCrashHandler64.exe') {
-            throw "Unexpected executable in player: $name"
-        }
-        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unexpected link $name" }
-        $source = if ($name -eq 'LunarArena.exe') { Get-Item -LiteralPath $player } else { $file }
+    foreach ($entry in Get-LunarRuntimeFiles $src) {
+        $name = $entry.Name
+        $source = if ($name -ceq 'LunarArena.exe') { Get-Item -LiteralPath $player } else { $entry.File }
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$source.FullName,$name) | Out-Null
         $bytes += $source.Length
         $count++
@@ -105,19 +98,20 @@ Write-LunarSetupMetadata $work $Version $id $hash $bytes
 $manifest = Join-Path $work 'setup.manifest'
 $uninstaller = New-LunarUninstaller $work $Version $payload
 Invoke-LunarSigning $uninstaller $CertificateThumbprint $TimestampUrl
-$null = Invoke-LunarScan $uninstaller
+$uninstallerHash = Invoke-LunarScan $uninstaller
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:"$exe" /win32icon:"$PSScriptRoot\Bastion.ico" /win32manifest:"$manifest" /r:System.IO.Compression.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/resource:$PSScriptRoot\LanRules.ps1,lanRules" "$PSScriptRoot\LanFirewall.cs" "/resource:$notes,notes" "/resource:$terms,terms" "/resource:$payload,game" "/resource:$catalog,catalog" "/resource:$root\LunarArena\Assets\Resources\CommandArt.png,art" "/resource:$work\inventory.txt,inventory" "/resource:$uninstaller,Uninstall.exe" "$work\Release.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\Package.cs" "$PSScriptRoot\Uninstall.cs"
 if ($LASTEXITCODE) {throw 'Setup compilation failed'}
 Assert-LunarMetadata $exe $Version 'Lunar Arena Setup'
 Invoke-LunarSigning $exe $CertificateThumbprint $TimestampUrl
-Assert-LunarPrivacy $exe
+$installedFiles = $portableFiles = $launcherHash = $zipDigest = $null
+Assert-LunarPrivacy $exe ([ref]$installedFiles)
 $digest = Invoke-LunarScan $exe
 Write-LunarChecksum $exe $digest
 
 if ($Portable) {
     $launcher = New-LunarLanLauncher $work $Version
     Invoke-LunarSigning $launcher $CertificateThumbprint $TimestampUrl
-    $null = Invoke-LunarScan $launcher
+    $launcherHash = Invoke-LunarScan $launcher
     $portableFile = Join-Path $work "LunarArena-$Version-Windows-x64.zip"
     Copy-Item -LiteralPath $payload -Destination $portableFile
     $zip = [IO.Compression.ZipFile]::Open($portableFile,'Update')
@@ -129,11 +123,21 @@ if ($Portable) {
     } finally { $zip.Dispose() }
     $zip = [IO.Compression.ZipFile]::OpenRead($portableFile)
     try { Assert-LunarTerms $zip } finally { $zip.Dispose() }
-    Assert-LunarPrivacy $portableFile
+    Assert-LunarPrivacy $portableFile ([ref]$portableFiles)
     $zipDigest = Invoke-LunarScan $portableFile
     Write-LunarChecksum $portableFile $zipDigest
 }
 
+# Bind generated executables to this candidate after stamping and signing, without
+# adding test evidence to either download. Keep separate records for repeat builds.
+$record = [ordered]@{
+    Candidate = $candidate; Signer = [string]$CertificateThumbprint
+    Player = $playerHash; Uninstaller = $uninstallerHash; Launcher = $launcherHash
+    Setup = $digest; Portable = $zipDigest
+}
+Assert-LunarDistributionFiles $src $record $installedFiles $portableFiles
+if ($candidate -cne (Assert-LunarCandidate $src $Version)) { throw 'Candidate changed during final checks' }
+Write-LunarPackageRecord $src $record
 $files = @($exe)
 if ($Portable) { $files += $portableFile }
 Publish-LunarSet $output $files $catalogSource $catalog $originalHash

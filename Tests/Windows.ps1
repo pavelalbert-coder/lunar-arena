@@ -1,6 +1,7 @@
 param([string]$Build, [string]$Version)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../Installer/Candidate.ps1"
+. "$PSScriptRoot/Workspace.ps1"
 $Version = Get-LunarProjectVersion $Version
 if (!$Build) {
     $folder = Join-Path $PSScriptRoot '../work/CleanWindows'
@@ -46,14 +47,21 @@ function Assert-ArenaCheck($process, [string]$role, [string[]]$expected) {
     foreach ($message in (@('SILENT TEST ACTIVE','^PUBLIC RELEASE LINE$') + $expected)) {
         if (!($lines -match $message)) { throw "$role missing $message" }
     }
-    $issues = $lines -match 'Exception:|CHECK FAILED|\b(?:error|warning|assertion failed|fatal)\b'
-    if ($issues) { throw "$role reported diagnostics: $($issues -join [Environment]::NewLine)" }
+    Assert-LunarPlayerLog $lines $role
     $lines -match 'CHECK OK|DRIVE frames'
 }
 
 try {
     $players += Start-ArenaCheck local ''
-    Assert-ArenaCheck $players[0] local @('PUBLIC PROFILE ROUND TRIP OK','SAVE REPLACE RETRY OK','SAVE BACKUP POLICY OK','SAVE REPAIR OK','SAVE DEDUPLICATION AND DISK FULL CHECK OK','LAN DISPLAY CHECK OK','SAVE CHECK OK','URP CHECK OK','PORTRAIT CACHE CHECK OK','TERRAIN CHECK OK','GRAPHICS CHECK OK rebuilds=12','CONTRACT CHECK OK','ROUND COUNT CHECK OK','TEAM STRIP CHECK OK','MIXER CHECK OK','DRIVE frames')
+    Assert-ArenaCheck $players[0] local @(
+        'PUBLIC PROFILE ROUND TRIP OK','NPC SAVE MIGRATION CHECK OK','SAVE REPLACE RETRY OK','SAVE BACKUP POLICY OK',
+        'SAVE REPAIR OK','SAVE DEDUPLICATION AND DISK FULL CHECK OK','SAVE MEMORY ONLY CHECK OK',
+        'SAVE BUSY START AND READ RETRY OK','SAVE FIRST PROFILE RETRY OK','SAVE LOAD RETRY OK',
+        'LAN DISPLAY CHECK OK','SAVE CHECK OK','UPDATE PREFERENCE SAVE CHECK OK','UPDATE PREFERENCE MIGRATION OK',
+        'URP CHECK OK','PORTRAIT CACHE CHECK OK','TERRAIN CHECK OK',
+        'GRAPHICS CHECK OK rebuilds=12','CONTRACT CHECK OK','ROUND COUNT CHECK OK','TEAM STRIP CHECK OK',
+        'MIXER CHECK OK','DRIVE frames'
+    )
     $players += Start-ArenaCheck server "-localLanCheck $port"
     Start-Sleep -Seconds 3
     $players += Start-ArenaCheck client "-localLanCheck $port -guestProfile"

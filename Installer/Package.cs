@@ -295,35 +295,7 @@ internal static class Package
                         input.CopyTo(output);
                     files.Add(dest, staged);
                 }
-                var undo = new Stack<Action>();
-                try
-                {
-                    foreach (var item in files)
-                    {
-                        string dest = item.Key;
-                        EnsureLocalPath(p.Root, dest);
-                        Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                        if (File.Exists(dest))
-                        {
-                            string old = Path.Combine(stage, "backup", dest.Substring(p.Root.Length + 1));
-                            Directory.CreateDirectory(Path.GetDirectoryName(old));
-                            File.Move(dest, old);
-                            undo.Push(delegate { File.Move(old, dest); });
-                        }
-                        File.Move(item.Value, dest);
-                        undo.Push(delegate { File.Delete(dest); });
-                    }
-                }
-                catch
-                {
-                    while (undo.Count > 0)
-                    {
-                        try { undo.Pop()(); }
-                        catch { retainBackup = true; }
-                    }
-                    if (retainBackup) throw new IOException("Manually restore the remaining backup files from " + stage);
-                    throw;
-                }
+                ApplyStagedFiles(p.Root, stage, files, ref retainBackup);
                 progress(100);
             }
             finally
@@ -335,6 +307,40 @@ internal static class Package
                     catch (UnauthorizedAccessException) { }
                 }
             }
+        }
+    }
+
+    internal static void ApplyStagedFiles(string root, string stage, IEnumerable<KeyValuePair<string, string>> files,
+        ref bool retainBackup)
+    {
+        var undo = new Stack<Action>();
+        try
+        {
+            foreach (var item in files)
+            {
+                string dest = item.Key;
+                EnsureLocalPath(root, dest);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                if (File.Exists(dest))
+                {
+                    string old = Path.Combine(stage, "backup", dest.Substring(root.Length + 1));
+                    Directory.CreateDirectory(Path.GetDirectoryName(old));
+                    File.Move(dest, old);
+                    undo.Push(delegate { File.Move(old, dest); });
+                }
+                File.Move(item.Value, dest);
+                undo.Push(delegate { File.Delete(dest); });
+            }
+        }
+        catch
+        {
+            while (undo.Count > 0)
+            {
+                try { undo.Pop()(); }
+                catch { retainBackup = true; }
+            }
+            if (retainBackup) throw new IOException("Manually restore the remaining backup files from " + stage);
+            throw;
         }
     }
 

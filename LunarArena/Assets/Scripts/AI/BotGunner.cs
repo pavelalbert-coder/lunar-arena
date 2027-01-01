@@ -18,6 +18,7 @@ namespace Lunar.Bots
 
         private Aim aim;
         private float noiseX, noiseZ;
+        private float chargeDelaySeconds, releaseOffset;
         private static float Len(float x, float z) => (float)Sqrt(x * x + z * z);
         private static float Dist(float x, float z, Tank u) => Len(x - u.x, z - u.z);
         private static float Angle(float x, float z) => (float)Atan2(x, z);
@@ -41,6 +42,13 @@ namespace Lunar.Bots
             return Len(probe.x - u, probe.z - v) < .18f;
         }
 
+        private void GroundVelocity(Tank tank, out float vx, out float vz)
+        {
+            float road = game.DriveScale(tank, out _);
+            vx = tank.vx * road;
+            vz = tank.vz * road;
+        }
+
         private bool Friendly(float x, float z, float seconds, bool sample = false, float nominal = 0)
         {
             foreach (var u in game.tanks)
@@ -49,10 +57,12 @@ namespace Lunar.Bots
                     // Keep the shooter's short movement buffer even if a wall cuts the flight short.
                     // Project teammates to the actual impact time.
                     float t = u == me ? Min(.55f, Max(seconds, nominal)) : seconds;
+                    float vx = u.vx, vz = u.vz;
+                    if (u != me) GroundVelocity(u, out vx, out vz);
                     // While charging, leave room for the random spread applied on release.
                     float margin = !sample && u != me && me.loading ? me.spec.spread : 0;
                     if (Dist(x, z, u) < me.spec.blast + FriendlyClearance ||
-                        Len(x - u.x - u.vx * t, z - u.z - u.vz * t) < me.spec.blast + margin)
+                        Len(x - u.x - vx * t, z - u.z - vz * t) < me.spec.blast + margin)
                         return true;
                     foreach (var m in game.mines)
                         if (Len(x - m.x, z - m.z) < me.spec.blast && Dist(m.x, m.z, u) < 2.1f)
@@ -66,8 +76,9 @@ namespace Lunar.Bots
         {
             float x = enemy.x + ex, z = enemy.z + ez, dx = 0, dz = 0, r = 0;
             // Extrapolate the current ground velocity without looking ahead to effect expiry.
-            float road = game.DriveScale(enemy, out _);
-            float vx = enemy.vx * road, vz = enemy.vz * road;
+            float lead = .16f + .21f * level;
+            if (role == Personality.Sniper && axis == 0 && level > 0) lead += .15f;
+            GroundVelocity(enemy, out float vx, out float vz);
             for (int n = 0; n < 3; n++)
             {
                 dx = (axis == 1 ? 2 * face - x : x) - me.x;
@@ -80,7 +91,7 @@ namespace Lunar.Bots
                 // Account for the slow turretless Titan turning before it can charge.
                 float turnDelay = titan && !me.loading && level > 0
                     ? Min(.65f, Abs(Wrap(Angle(dx,dz) - me.angle)) / (c.turn * .017453293f)) : 0;
-                float time = Min(1.65f, r / c.shellSpeed + load + turnDelay) * Max(0, .16f + .21f * level);
+                float time = Min(1.65f, r / c.shellSpeed + load + turnDelay) * Max(0, lead);
                 x = enemy.x + ex;
                 z = enemy.z + ez;
                 for (int i = 1; i <= 5; i++)
@@ -142,10 +153,20 @@ namespace Lunar.Bots
 
             if (best.score <= 0)
                 return false;
-            float error = (.06f + .13f * (4 - level) * (4 - level)) * (.48f + best.range / 36);
-            if (trait == Personality.Drunk) error = Max(4, error * 1.6f);
+            // Snipers are better at ranging direct shots but still make errors at every rank.
+            float scale = role == Personality.Sniper && best.axis == 0 && !best.breach ? 72 : 36;
+            float error = (.06f + .13f * (4 - level) * (4 - level)) * (.48f + best.range / scale);
             noiseX = RandomSign() * error;
             noiseZ = RandomSign() * error;
+            if (level < 0)
+            {
+                // Beginners take a moment to commit after lining up, especially on the opening shot.
+                // Swift pilots skip only the follow-up pause to keep pace with their quick reload.
+                chargeDelaySeconds = me.fired == 0 ? (level == -2 ? .8f : .5f) : swift ? 0 : .15f;
+                // Sample once per shot. Tracking the target must not reroll the release timing.
+                float timingSeconds = RandomSign() * .05f;
+                releaseOffset = timingSeconds * (me.range - me.spec.minimum) / me.spec.chargeTime;
+            }
             aim = best;
             Adjust();
             if (best.axis != 0 && me.spec.spread > 0)
@@ -183,7 +204,8 @@ namespace Lunar.Bots
             {
                 if (u == me || u.side != me.side || u.hp <= 0) continue;
                 float time = aim.range / me.spec.shellSpeed;
-                float dx = aim.x - u.x - u.vx * time, dz = aim.z - u.z - u.vz * time;
+                GroundVelocity(u, out float vx, out float vz);
+                float dx = aim.x - u.x - vx * time, dz = aim.z - u.z - vz * time;
                 float distance = Len(dx, dz);
                 if (distance >= radius || distance < .01f) continue;
                 float shift = Min(me.spec.spread, radius - distance) / distance;
@@ -202,8 +224,11 @@ namespace Lunar.Bots
             aim = Estimate(aim.axis, aim.face, noiseX, noiseZ);
             aim.breach = breach;
             AimAwayFromAlly();
-            aim.range = Min(me.range, Max(me.spec.minimum, aim.range));
+            aim.range = ReleaseRange(aim.range);
         }
+
+        private float ReleaseRange(float intended) =>
+            Min(me.range, Max(me.spec.minimum, intended + releaseOffset));
 
         private bool CanRelease(float range)
         {

@@ -49,8 +49,11 @@ namespace Lunar.Storage
             o.rate = Range(o.rate, 0, 2, d.rate);
             if ((uint)o.Physics > (uint)PhysicsLevel.Chaos) o.Physics = d.Physics;
             o.model = Slots(o.model, d.model, GameRules.RandomModel);
+            if (!simulation) Array.Fill(d.level, MatchOptions.DefaultOpponentSkill, o.local, GameRules.MaxTanks - o.local);
             o.level = Slots(o.level, d.level, GameRules.RandomSkill);
             o.style = Slots(o.style, d.style, GameRules.RandomStyle);
+            for (int i = 0; i < o.style.Length; i++)
+                o.style[i] = GameRules.NormalizePersonality(o.style[i]);
             o.color = Slots(o.color, d.color, 7);
             o.pattern = Slots(o.pattern, d.pattern, 2);
             for (int i = 0; o.names != null && i < Math.Min(o.names.Length, d.names.Length); i++)

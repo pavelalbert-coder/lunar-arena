@@ -42,7 +42,8 @@ namespace Lunar.Bots
         private readonly BotPilot[] squad;
         private readonly BotRoute route;
         private readonly Random random;
-        private readonly int level, role;
+        private readonly int level;
+        private readonly Personality role;
         private readonly float ideal, interval;
         private readonly bool swift, mobile, bastion, titan;
         private float evasiveTime, approachTime;
@@ -62,20 +63,25 @@ namespace Lunar.Bots
             squad = all;
             route = new BotRoute(field);
             skill = Max(0, Min(GameRules.RandomSkill - 1, skill));
-            level = skill - (int)Difficulty.Soldier;
-            trait = (Personality)style;
-            role = style >= 0 && style < 6 ? style : (int)Personality.Balanced;
+            level = skill - (int)Difficulty.Corporal;
+            role = (Personality)GameRules.NormalizePersonality(style);
             swift = me.type == (int)TankModel.Swift;
             mobile = swift || me.type == (int)TankModel.Kestrel;
             bastion = me.type == (int)TankModel.Bastion;
             titan = me.type == (int)TankModel.Titan;
             // Keep the personality's range preference, then adapt it to the chassis.
-            float preferred = new float[]{6, 21, 14, 9, 10, 12}[role];
+            float preferred = role switch
+            {
+                Personality.Aggressor => 8,
+                Personality.Sniper => 17,
+                Personality.Tactician => 13,
+                Personality.Hunter => 10,
+                Personality.Predator => 11,
+                _ => 12
+            };
             ideal = Max(5, preferred + (swift ? -4 : mobile ? -2 : bastion ? 1 : titan ? 3 : 0));
             random = new Random(unchecked(seed * 7919 + id * 197));
             interval = new float[]{1.50f, .95f, .59f, .39f, .26f, .17f}[skill];
-            previousHp = me.hp;
-            ScheduleTrait();
             wait = interval * (1.3f + RandomSign() * .32f);
             lastX = me.x;
             lastZ = me.z;
@@ -89,14 +95,15 @@ namespace Lunar.Bots
                 if (u.side != me.side && u.hp > 0)
                 {
                     float distance = Dist(me.x, me.z, u);
-                    float price = distance + ((float)u.hp / u.spec.hp) * (role == 3 ? 23 : role == 4 ? 15 : 4);
+                    float price = distance + ((float)u.hp / u.spec.hp) *
+                        (role == Personality.Hunter ? 23 : role == Personality.Predator ? 15 : 4);
                     if (u == enemy)
                         price -= 2;
                     if (ClearShot(me.x, me.z, u.x, u.z))
-                        price -= role == 1 ? 11 : 6;
+                        price -= role == Personality.Sniper ? 11 : 6;
                     foreach (var ally in squad)
                         if (level > -2 && ally != null && ally != this && ally.me.side == me.side && ally.me.hp > 0 && ally.Target == u.id)
-                            price += role == 4 ? 5 : role == 2 ? -3 : -1.1f;
+                            price += role == Personality.Predator ? 5 : role == Personality.Tactician ? -3 : -1.1f;
                     if (price < best)
                     {
                         best = price;
@@ -116,8 +123,27 @@ namespace Lunar.Bots
             return true;
         }
 
-        private bool CanUse(Duel.Drop box) =>
-            box != null && (box.kind != Duel.Bonus.Repair || me.hp < me.spec.hp);
+        // Use straight-line distance here. Route cost also includes hazards and is not travel time.
+        private bool CanUse(Duel.Drop box)
+        {
+            if (box == null || (box.kind == Duel.Bonus.Repair && me.hp >= me.spec.hp)) return false;
+            if (box.eta > 0) return true;
+            float boosted = Min(me.boost, box.life);
+            float reach = me.spec.forward * (box.life + boosted * (Duel.EngineMultiplier - 1));
+            return Dist(box.x, box.z, me) <= Duel.Drop.PickupRadius + reach;
+        }
+
+        private bool PrioritizeSupply(Duel.Drop box)
+        {
+            if (!CanUse(box)) return false;
+            float distance = Dist(box.x, box.z, me);
+            // Return fire on long runs. Commit to the last second of travel and nearby urgent repairs.
+            if (role == Personality.Collector && box.eta <= 0 &&
+                (travel < 1.2f || distance < me.spec.forward + Duel.Drop.PickupRadius))
+                return true;
+            return level > -2 && idle < 4 && box.kind == Duel.Bonus.Repair &&
+                me.hp < me.spec.hp * .48f && distance < 11;
+        }
 
         private int SpecialGoal()
         {
@@ -126,9 +152,9 @@ namespace Lunar.Bots
             {
                 int k = route.Cell(box.x, box.z);
                 float cost = route.Cost(k);
-                float max = box.kind == Duel.Bonus.Repair ? 24 * (1 - (float)me.hp / me.spec.hp) + 7 : role == 2 ? 17 : 11;
+                float max = box.kind == Duel.Bonus.Repair ? 24 * (1 - (float)me.hp / me.spec.hp) + 7 : 11;
                 // Collectors compete for any reachable bonus they can use, even if an ally is closer.
-                bool collect = trait == Personality.Collector
+                bool collect = role == Personality.Collector
                     ? !float.IsInfinity(cost)
                     : cost < max && box.life * me.spec.forward > cost && Claim(Task.Collect, box.x, box.z);
                 if (collect)
@@ -162,7 +188,7 @@ namespace Lunar.Bots
         private void Navigate()
         {
             route.Build(game, me, squad, level);
-            int dest = level == -2 && trait != Personality.Collector ? -1 : SpecialGoal();
+            int dest = level == -2 && role != Personality.Collector ? -1 : SpecialGoal();
             if (idle > 6 && dest < 0 && Dist(me.x, me.z, enemy) > 4)
             {
                 // Both opponents may be behind steel with no line of fire. Push through the corridor.
@@ -177,17 +203,20 @@ namespace Lunar.Bots
             TryAlternateLane(dest);
             goalX = route.X(Next);
             goalZ = route.Z(Next);
+            if (Action == Task.Collect || Action == Task.Portal)
+                think = Min(think, .24f);
         }
 
         private int ChooseCombatPosition()
         {
             int dest = -1;
-            bool hide = me.cool > .45f && (role == 2 || role == 1 || me.hp < me.spec.hp * .4f);
+            bool hide = me.cool > .45f && me.hp < me.spec.hp * .4f;
+            hide |= me.cool > .8f && (role == Personality.Tactician || role == Personality.Sniper);
             // Bastion can reach nearby cover on a reload, but must leave in time to shoot.
-            hide |= bastion && me.cool > .85f && role != (int)Personality.Aggressor;
-            bool circle = mobile && role != (int)Personality.Sniper && me.cool > .05f;
-            bool flank = role == 4 || role == 3 || role == 2 || circle;
-            bool hold = titan && !hide && !flank && role != (int)Personality.Aggressor
+            hide |= bastion && me.cool > .85f && role != Personality.Aggressor;
+            bool circle = mobile && me.cool > .05f;
+            bool flank = role == Personality.Predator || role == Personality.Hunter || role == Personality.Tactician || circle;
+            bool hold = titan && !hide && !flank && role != Personality.Aggressor
                 && Abs(Dist(me.x, me.z, enemy) - ideal) < 4 && ClearShot(me.x, me.z, enemy.x, enemy.z);
             float best = float.MaxValue;
             float side = me.id % 2 == 0 ? 1 : -1;
@@ -195,7 +224,8 @@ namespace Lunar.Bots
             for (int k = 0; k < field.w * field.h; k++)
             {
                 float path = route.Cost(k);
-                if (path > best * 4 + 32 || float.IsInfinity(path))
+                // The largest flank and circling discounts together are less than 16.
+                if (path * .48f - 16 > best)
                     continue;
                 float x = route.X(k), z = route.Z(k), range = Dist(x, z, enemy);
                 if (range < 3.65f || range > me.range)
@@ -206,7 +236,7 @@ namespace Lunar.Bots
                 if (flank)
                 {
                     float facing = ((x - enemy.x) * enemy.DX + (z - enemy.z) * enemy.DZ) / range;
-                    float pressure = circle ? (swift ? 10 : 7) : role == 4 ? 7 : 3;
+                    float pressure = circle ? (swift ? 10 : 7) : role == Personality.Predator ? 7 : 3;
                     value += facing * pressure + side * (z - enemy.z) / range * 3;
                 }
 
@@ -217,9 +247,9 @@ namespace Lunar.Bots
                 bool visible = ClearShot(x, z, enemy.x, enemy.z);
                 if (hide && bastion && path > 3) value += (path - 3) * 2;
                 if (hide && visible)
-                    value += role == 2 ? 12 : 7;
+                    value += role == Personality.Tactician ? 12 : 7;
                 if (!hide && !visible)
-                    value += role == 1 ? 17 : 10;
+                    value += role == Personality.Sniper ? 17 : 10;
                 if (value < best)
                 {
                     best = value;
@@ -277,7 +307,7 @@ namespace Lunar.Bots
         // Close the distance during long direct shots. Check the whole run plus braking space.
         private float ApproachWindow()
         {
-            if (!mobile || aim.breach || aim.axis != 0 || role == (int)Personality.Sniper ||
+            if (!mobile || aim.breach || aim.axis != 0 || role == Personality.Sniper ||
                 aim.range < ideal + 2 || me.boost > 0) return 0;
             float duration = Min(swift ? .72f : .52f, (aim.range - ideal) / me.spec.forward);
             float path = me.spec.forward * duration + 1.5f;
@@ -316,14 +346,15 @@ namespace Lunar.Bots
                 }
             }
 
-            bool advance = role == 0 && Dist(me.x, me.z, enemy) > 12 && travel < 1.45f;
-            bool healing = idle < 4 && game.supply != null && game.supply.kind == Duel.Bonus.Repair && me.hp < me.spec.hp * .48f && Len(me.x - game.supply.x, me.z - game.supply.z) < 11;
-            if (trait == Personality.Collector && CanUse(game.supply) && game.supply.eta <= 0)
+            bool advance = role == Personality.Aggressor && Dist(me.x, me.z, enemy) > 14 && travel < .95f;
+            bool seekSupply = PrioritizeSupply(game.supply);
+            if (seekSupply)
             {
                 Navigate();
+                // Only give up a shot if the route and the squad's pickup claims allow collection.
                 if (Action == Task.Collect) return;
             }
-            if (!advance && !healing && me.cool <= .13f && wait <= 0 && PlanShot())
+            if (!advance && me.cool <= .13f && wait <= 0 && PlanShot())
             {
                 aiming = true;
                 Action = aim.breach ? Task.Breach : aim.axis != 0 ? Task.Bank : Task.Aim;
@@ -332,9 +363,7 @@ namespace Lunar.Bots
                 return;
             }
 
-            Navigate();
-            if (Action == Task.Collect || Action == Task.Portal)
-                think = Min(think, .24f);
+            if (!seekSupply) Navigate();
         }
 
         private int Turn(float delta, float dt)
@@ -436,26 +465,8 @@ namespace Lunar.Bots
             return best != float.MinValue;
         }
 
-        public void Step(float dt)
+        private void UpdateDecision(float dt)
         {
-            if (me.hp <= 0 || game.gate?.user == me.id)
-                return;
-            bool resolving = game.ResolvingRound;
-            if (!resolving && OverrideDrive(dt)) return;
-            int escapeMove = 0, escapeSteer = 0;
-            bool evade = TryEscape(dt, resolving, ref escapeMove, ref escapeSteer);
-            if (escaping && !evade) think = 0;
-            escaping = evade;
-            if (escaping)
-            {
-                Action = Task.Evade;
-                Next = -1;
-            }
-            if (resolving)
-            {
-                game.Drive(me.id, escapeMove, escapeSteer, false, dt);
-                return;
-            }
             idle += dt;
             think -= dt;
             wait -= dt;
@@ -475,53 +486,118 @@ namespace Lunar.Bots
             if (!escaping && !aiming && recover <= 0 &&
                 (think <= 0 || BotRoute.CrossesUnsafePortal(game, me, goalX, goalZ)))
                 Decide();
+        }
+
+        private bool AimAndCharge(float dt, ref int move, ref int turn)
+        {
+            if (check <= 0 && enemy.hp > 0)
+            {
+                Adjust();
+                if (mobile) ChargingDodge();
+                check = interval;
+            }
+
+            if (mobile && me.loading && aim.axis == 0 && !aim.breach)
+            {
+                if (evasiveTime > 0) move = evasiveDirection;
+                else if (approachTime > 0) move = 1;
+                // Compensate for our own displacement, retaining the sampled aiming error.
+                aim.range = ReleaseRange(Len(aim.x - me.x, aim.z - me.z));
+            }
+            float delta = Wrap(aim.angle - me.angle);
+            turn = Turn(delta, dt);
+            if (me.loading)
+            {
+                float step = (me.range - me.spec.minimum) * dt / me.spec.chargeTime;
+                bool fire = me.Distance + step * .5f < aim.range;
+                // A returning shot can cross our position as its range grows. Take the
+                // last safe tick rather than holding through the entire danger zone.
+                if (fire && aim.axis != 0 && me.Distance + step * 1.5f >= aim.range &&
+                    !CanRelease(Min(me.range, me.Distance + step)) && CanRelease(me.Distance))
+                    fire = false;
+                else if (!fire && me.Distance < me.range - step && !CanRelease(me.Distance))
+                    fire = true;
+                return fire;
+            }
+            if (me.cool <= 0 && !me.held && Abs(delta) < .021f && Abs(me.v) < (swift ? 3.8f : mobile ? 2.4f : .6f))
+            {
+                if (chargeDelaySeconds > 0)
+                    chargeDelaySeconds -= dt;
+                else if (CanRelease(aim.range))
+                {
+                    approachTime = ApproachWindow();
+                    return true;
+                }
+                else
+                {
+                    aiming = false;
+                    think = 0;
+                    wait = .32f;
+                }
+            }
+            return false;
+        }
+
+        private void FollowRoute(float dt, ref int move, ref int turn)
+        {
+            float dx = goalX - me.x, dz = goalZ - me.z, r = Len(dx, dz);
+            float delta = Wrap(Angle(dx, dz) - me.angle);
+            bool reverse = Abs(delta) > 2.04f;
+            if (reverse)
+                delta = Wrap(delta + (float)PI);
+            if (r > .23f)
+            {
+                turn = Turn(delta, dt);
+                if (Abs(delta) < (r < 1.25f ? .29f : .49f))
+                    move = reverse ? -1 : 1;
+            }
+            else
+                think = Min(think, .04f);
+            if (move != 0)
+            {
+                travel += dt;
+                stuck += dt;
+                if (Dist(lastX, lastZ, me) > .22f)
+                {
+                    stuck = 0;
+                    lastX = me.x;
+                    lastZ = me.z;
+                }
+
+                if (stuck > .66f)
+                {
+                    recover = .34f;
+                    escapeTurn = RandomSign() > 0 ? 1 : -1;
+                    stuck = 0;
+                    think = 0;
+                }
+            }
+        }
+
+        public void Step(float dt)
+        {
+            if (me.hp <= 0 || game.gate?.user == me.id)
+                return;
+            bool resolving = game.ResolvingRound;
+            int escapeMove = 0, escapeSteer = 0;
+            bool evade = TryEscape(dt, resolving, ref escapeMove, ref escapeSteer);
+            if (escaping && !evade) think = 0;
+            escaping = evade;
+            if (escaping)
+            {
+                Action = Task.Evade;
+                Next = -1;
+            }
+            if (resolving)
+            {
+                game.Drive(me.id, escapeMove, escapeSteer, false, dt);
+                return;
+            }
+            UpdateDecision(dt);
             int move = 0, turn = 0;
             bool fire = false;
             if (aiming)
-            {
-                if (check <= 0 && enemy.hp > 0)
-                {
-                    Adjust();
-                    if (mobile) ChargingDodge();
-                    check = interval;
-                }
-
-                if (mobile && me.loading && aim.axis == 0 && !aim.breach)
-                {
-                    if (evasiveTime > 0) move = evasiveDirection;
-                    else if (approachTime > 0) move = 1;
-                    // Compensate for our own displacement, retaining the sampled aiming error.
-                    aim.range = Min(me.range, Max(me.spec.minimum, Len(aim.x - me.x, aim.z - me.z)));
-                }
-                float delta = Wrap(aim.angle - me.angle);
-                turn = Turn(delta, dt);
-                if (me.loading)
-                {
-                    float step = (me.range - me.spec.minimum) * dt / me.spec.chargeTime;
-                    fire = me.Distance + step * .5f < aim.range;
-                    // A returning shot can cross our position as its range grows. Take the
-                    // last safe tick rather than holding through the entire danger zone.
-                    if (fire && aim.axis != 0 && me.Distance + step * 1.5f >= aim.range &&
-                        !CanRelease(Min(me.range, me.Distance + step)) && CanRelease(me.Distance))
-                        fire = false;
-                    else if (!fire && me.Distance < me.range - step && !CanRelease(me.Distance))
-                        fire = true;
-                }
-                else if (me.cool <= 0 && !me.held && Abs(delta) < .021f && Abs(me.v) < (swift ? 3.8f : mobile ? 2.4f : .6f))
-                {
-                    if (CanRelease(aim.range))
-                    {
-                        approachTime = ApproachWindow();
-                        fire = true;
-                    }
-                    else
-                    {
-                        aiming = false;
-                        think = 0;
-                        wait = .32f;
-                    }
-                }
-            }
+                fire = AimAndCharge(dt, ref move, ref turn);
             else if (!escaping && recover > 0)
             {
                 move = -1;
@@ -529,40 +605,7 @@ namespace Lunar.Bots
                 Action = Task.Recover;
             }
             else if (!escaping && enemy != null)
-            {
-                float dx = goalX - me.x, dz = goalZ - me.z, r = Len(dx, dz);
-                float delta = Wrap(Angle(dx, dz) - me.angle);
-                bool reverse = Abs(delta) > 2.04f;
-                if (reverse)
-                    delta = Wrap(delta + (float)PI);
-                if (r > .23f)
-                {
-                    turn = Turn(delta, dt);
-                    if (Abs(delta) < (r < 1.25f ? .29f : .49f))
-                        move = reverse ? -1 : 1;
-                }
-                else
-                    think = Min(think, .04f);
-                if (move != 0)
-                {
-                    travel += dt;
-                    stuck += dt;
-                    if (Dist(lastX, lastZ, me) > .22f)
-                    {
-                        stuck = 0;
-                        lastX = me.x;
-                        lastZ = me.z;
-                    }
-
-                    if (stuck > .66f)
-                    {
-                        recover = .34f;
-                        escapeTurn = RandomSign() > 0 ? 1 : -1;
-                        stuck = 0;
-                        think = 0;
-                    }
-                }
-            }
+                FollowRoute(dt, ref move, ref turn);
 
             if (mobile && evasiveTime > 0 && !aiming && recover <= 0)
             {
@@ -570,7 +613,6 @@ namespace Lunar.Bots
                 turn = 0;
                 Action = Task.Evade;
             }
-            ModifyDrive(dt, ref turn, ref move);
             if (escaping)
             {
                 move = escapeMove;

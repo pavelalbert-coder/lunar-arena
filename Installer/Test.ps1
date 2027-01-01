@@ -3,6 +3,7 @@ param([string]$Version, [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')][string]$Pr
 $ErrorActionPreference = 'Stop'
 if ([bool]$PriorSetup -ne [bool]$PriorSetupSha256) { throw 'Supply both prior Setup and published SHA-256' }
 . "$PSScriptRoot/Candidate.ps1"
+. "$PSScriptRoot/Inventory.ps1"
 $Version = Get-LunarProjectVersion $Version
 . "$PSScriptRoot/ReleaseTools.ps1"
 . "$PSScriptRoot/Terms.ps1"
@@ -150,16 +151,8 @@ try {
     finally { $entry.Dispose() }
 } finally { $zip.Dispose() }
 Assert-LunarMetadata "$game\LunarArena.exe" $Version 'Lunar Arena'
-foreach ($file in $files) {
-    if ($file.FullName -eq "$game\LunarArena.exe") {
-        Assert-Setup ((Get-FileHash -LiteralPath $file.FullName).Hash -eq $expectedPlayer) 'player hash'
-        continue
-    }
-    if ($file.FullName -eq "$game\LICENSES.txt") { continue }
-    $original = $src + $file.FullName.Substring($game.Length)
-    if ((Get-FileHash -LiteralPath $original).Hash -ne (Get-FileHash -LiteralPath $file.FullName).Hash) {throw $original}
-}
-Write-Output "OK $($files.Count) file hashes"
+$expected = Get-LunarPayloadHashes $src $expectedPlayer
+Assert-LunarInstalledFiles $game $expected @([IO.Path]::GetFileName($marker), [IO.Path]::GetFileName($fixture))
 $locked = [IO.File]::Open("$game\UnityPlayer.dll",'Open','Read','None')
 try {
     $rejected=$false

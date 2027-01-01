@@ -49,15 +49,18 @@ public partial class LunarArena
 
     private static void PreviewHeader(string heading, string tag)
     {
-        RectFill(998, 237, 8, 8, cyan);
-        Left(1015, 219, 315, heading, 16, cyan);
-        Text(1329, 219, 191, 44, tag, 14, dim, true, TextAnchor.MiddleRight);
+        FitLeft(998, 212, 335, heading, 20, paper);
+        Text(1335, 212, 185, 44, tag, 14, dim, true, TextAnchor.MiddleRight);
+        RectFill(998, 267, 522, 1, slate);
         RectFill(998, 269, 522, 294, new Color(.02f,.06f,.10f));
     }
 
+    private string FpsLabel(int index) => index == 4 ? GameText.Unlimited.Get(matchOptions.en) :
+        ApplicationLimit(index) + " FPS";
+
     private void SettingsPreview()
     {
-        if (Event.current.type != EventType.Repaint && page != Page.Audio) return;
+        if (Event.current.type != EventType.Repaint && page != Page.Audio && page != Page.Network) return;
         var area = new Rect(998, 269, 522, 294);
         switch (page)
         {
@@ -111,6 +114,11 @@ public partial class LunarArena
             default: return;
         }
         Frame(998,269,522,294,slate);
+        if (page == Page.Network && settingFocus >= 4)
+        {
+            UpdateDetails();
+            return;
+        }
         RectFill(998,586,522,1,slate);
         Left(998,600,310,settingTitle,23);
         FitText(1280,600,240,44,settingValue,16,gold,true,TextAnchor.MiddleRight);
@@ -223,8 +231,7 @@ public partial class LunarArena
         int width = displaySelection.Width;
         Left(1016,517,172,width + " × " + width*9/16,18);
         Text(1170,517,178,44,preferences.quality == 0 ? LocalText("Bez MSAA","MSAA off") : (1 << preferences.quality) + "× MSAA",18,cyan);
-        Text(1340,517,162,44,preferences.fps == 4 ? GameText.Unlimited.Get(matchOptions.en) :
-            ApplicationLimit(preferences.fps) + " FPS",18,paper,true,TextAnchor.MiddleRight);
+        Text(1340,517,162,44,FpsLabel(preferences.fps),18,paper,true,TextAnchor.MiddleRight);
     }
 
     private void AudioSample()
@@ -279,11 +286,12 @@ public partial class LunarArena
         BindingHints(actions, held, count);
     }
 
-    private static void PreviewLine(int i, string title, string value, Color? color = null)
+    private void PreviewLine(int i, string title, string value, Color? color = null, bool localAddress = false)
     {
         int y = 279 + i * 52;
         Left(1018,y,192,title,17,dim,52);
-        FitText(1218,y,281,52,value,17,color ?? paper,true,TextAnchor.MiddleRight);
+        if (localAddress) LocalIpLink(new Rect(1218, y, 281, 52), value, 17, color ?? cyan);
+        else FitText(1218,y,281,52,value,17,color ?? paper,true,TextAnchor.MiddleRight);
         if (i < 4) RectFill(1018,y+51,482,1,slate);
     }
 
@@ -300,28 +308,26 @@ public partial class LunarArena
     }
 
     private string LocalAddressLabel() => multipleAddresses
-        ? LocalText("První IPv4", "First IPv4") : LocalText("Místní IPv4", "Local IPv4");
+        ? GameText.FirstIpv4.Get(matchOptions.en) : LocalText("Místní IPv4", "Local IPv4");
 
     private void HostNetworkSample()
     {
-        if (Event.current.type != EventType.Repaint) return;
-        RectFill(574, 450, 458, 1, slate);
-        Left(574, 459, 152, LocalAddressLabel(), 18, dim);
-        FitText(726, 459, 306, 44, localIp ?? LocalText("Bez adresy", "No address"), 18,
-            localIp == null || multipleAddresses ? gold : cyan, true, TextAnchor.MiddleRight);
-        Left(574, 503, 152, LocalText("Rozhraní", "Interface"), 18, dim);
-        FitText(726, 503, 306, 44, interfaceName ?? "—", 17, paper, true, TextAnchor.MiddleRight);
+        RectFill(576, 452, 470, 1, slate);
+        Left(576, 476, 152, LocalAddressLabel(), 18, dim);
+        LocalIpLink(new Rect(728, 476, 318, 44), localIp, 18, multipleAddresses ? gold : cyan);
+        Left(576, 526, 152, GameText.NetworkInterface.Get(matchOptions.en), 18, dim);
+        FitText(728, 526, 318, 44, interfaceName ?? "—", 17, paper, true, TextAnchor.MiddleRight);
     }
 
     private void NetworkSample()
     {
-        RefreshLocalAddress();
+        if (Event.current.type == EventType.Repaint) RefreshLocalAddress();
         PreviewHeader(LocalText("MÍSTNÍ SÍŤ","LOCAL NETWORK"),"LAN   /   IPv4");
         PreviewLine(0, LocalText("Spojení s hráči","Peer connection"), LocalText("Neověřeno","Not tested"), dim);
-        PreviewLine(1, LocalText("Rozhraní","Interface"),interfaceName ?? "—");
-        PreviewLine(2, LocalAddressLabel(),localIp ?? LocalText("Bez adresy","No address"),localIp == null || multipleAddresses ? gold : cyan);
-        bool valid = ushort.TryParse(preferences.port, out var port) && port > 0;
+        PreviewLine(1, GameText.NetworkInterface.Get(matchOptions.en),interfaceName ?? "—");
+        PreviewLine(2, LocalAddressLabel(), localIp, multipleAddresses ? gold : cyan, localAddress: true);
+        bool valid = Preferences.TryPort(preferences.port, out var port);
         PreviewLine(3, LocalText("Port hostitele","Hosting port"),valid ? port + " / TCP" : LocalText("Neplatný port","Invalid port"),valid ? paper : gold);
-        PreviewLine(4, LocalText("Vyhledávání","Discovery"),preferences.visible ? LocalText("Viditelné","Visible") : LocalText("Skryté","Hidden"));
+        PreviewLine(4, GameText.Discovery.Get(matchOptions.en),preferences.visible ? LocalText("Viditelné","Visible") : LocalText("Skryté","Hidden"));
     }
 }

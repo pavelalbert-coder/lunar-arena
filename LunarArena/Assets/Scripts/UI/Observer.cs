@@ -32,7 +32,7 @@ public partial class LunarArena
             {
                 NameOf(i), t.side == 0 ? "A" : "B", Duel.Names[t.type],
                 b == null ? "—" : Levels[match.Skills[i]],
-                b == null ? GameText.Human.Get(matchOptions.en) : Roles[match.Personalities[i]],
+                b == null ? GameText.Human.Get(matchOptions.en) : GameText.PersonalityName(match.Personalities[i], matchOptions.en),
                 t.hp == 0 ? GameText.Out.Get(matchOptions.en) : b == null || !live ? "—" : Order(b),
                 b == null ? "—" : (match.BankShots[i] + (live ? b.Banks : 0)).ToString(),
                 b == null ? "—" : (match.CoverShots[i] + (live ? b.Breaches : 0)).ToString()
@@ -41,18 +41,21 @@ public partial class LunarArena
         return rows;
     }
 
-    private static readonly int[] ObserverColumns = {88, 246, 346, 538, 750, 987, 1230, 1370, 1525};
+    private static readonly int[] ObserverColumns = {76,252,336,466,750,987,1230,1370,1524};
 
     private void ObserverTable(string[][] rows)
     {
         string[] cols = GameText.TankTeamModelLevelPersonalityOrderBanksBreache.Get(matchOptions.en);
-        var xs = ObserverColumns;
-        for (int j = 0; j < cols.Length; j++)
-            Left(xs[j], 224, xs[j + 1] - 5 - xs[j], cols[j], 17, dim);
+        TableHeader(ObserverColumns,218,cols,6);
         for (int i = 0; i < rows.Length; i++)
+        {
+            int y = 262 + i * 48;
+            TableRow(76,y,1448,i,PaintFor(i),height:44);
             for (int j = 0; j < rows[i].Length; j++)
-                FitLeft(xs[j], 284 + 58 * i, xs[j + 1] - 6 - xs[j], rows[i][j], 17, j == 0 ? PaintFor(i) : paper);
-
-        Left(88, 736, 1380, GameText.BankAndBreachCountsIncludeAttemptedShotsThatMi.Get(matchOptions.en), 15, dim);
+            {
+                var ink = j == 1 ? (rows[i][j] == "A" ? cyan : paints[3]) : paper;
+                TableCell(ObserverColumns,j,y,rows[i][j],18,ink,6);
+            }
+        }
     }
 }

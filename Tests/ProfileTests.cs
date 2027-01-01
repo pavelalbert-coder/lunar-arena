@@ -9,8 +9,36 @@ internal static class ProfileTests
         Console.WriteLine(detail);
     }
 
+    private static void CheckDuplicateProfiles()
+    {
+        var store = new Store();
+        store.users.Add(new Profile { name = "Nova" });
+        store.users.Add(new Profile { name = "Nova" });
+        store.users[0].stats.Add(new ProfileResult { kills = 2 });
+        store.users[1].stats.Add(new ProfileResult { kills = 7 });
+        var seats = new[]{"Nova", "Nova"};
+        Check(store.Repair(), "duplicate profile names need repair");
+        store.NormalizeSeats(seats);
+        Check(store.CanPlay(seats, 2) && seats[0] == "Nova" && seats[1] == "Nova 2" &&
+            store.users[store.Find(seats[0])].stats.Totals(0).kills == 2 &&
+            store.users[store.Find(seats[1])].stats.Totals(0).kills == 7,
+            "duplicate profiles keep independent histories and playable seats");
+
+        const string longName = "123456789\U0001F680X";
+        store.users.Add(new Profile { name = "Nova" });
+        store.users.Add(new Profile { name = "Nova 3" });
+        store.users.Add(new Profile { name = "nova" });
+        store.users.Add(new Profile { name = longName });
+        store.users.Add(new Profile { name = longName });
+        Check(store.Repair() && store.users[2].name == "Nova 4" && store.users[3].name == "Nova 3" &&
+            store.users[4].name == "nova" && store.users[5].name == longName &&
+            store.users[6].name == "123456789 2" && !store.Repair(),
+            "repair reserves valid names, respects case and keeps complete Unicode characters");
+    }
+
     static void Main()
     {
+        CheckDuplicateProfiles();
         var data = new Store();
         var seats = new[]{"Host", "Host 2"};
         data.NormalizeSeats(seats);

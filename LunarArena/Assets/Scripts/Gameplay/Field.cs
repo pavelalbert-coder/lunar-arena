@@ -81,6 +81,13 @@ namespace Lunar.Simulation
         public int mineLimit = 6;
         public float frequency = 1;
         public List<Cell> tiles = new List<Cell>();
+
+        public void ConfigureMines(int setting)
+        {
+            initialMines = setting == 0 ? 0 : setting == 1 ? 2 : setting == 2 ? 4 : 5;
+            mines = initialMines > 0;
+        }
+
         public Cell At(int i, int j) => i < 0 || j < 0 || i >= w || j >= h ? null : grid[i, j];
         private bool FixedWall(int i, int j) => i < 0 || j < 0 || i >= w || j >= h ||
             (dynamicPhysics ? grid[i, j]?.kind == Kind.Steel : grid[i, j]?.Solid == true);

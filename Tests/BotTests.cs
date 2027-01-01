@@ -34,7 +34,8 @@ class BotTests
             var b = new BotPilot[count];
             int a = n % 6, c = 5 - a;
             for (int i = 0; i < count; i++)
-                b[i] = new BotPilot(d, i, i < count / 2 ? a : c, (i + n) % GameRules.RandomStyle, seed, b);
+                b[i] = new BotPilot(d, i, i < count / 2 ? a : c,
+                    GameRules.PersonalityAt((i + n) % GameRules.PersonalityCount), seed, b);
             int ticks = 0;
             for (; ticks < 90 * 90 && d.winner < 0; ticks++)
             {
